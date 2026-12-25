@@ -87,11 +87,37 @@ async function loadAsset(request, path) {
   return fetch(request)
 }
 
+// Voice assets are opt-in. A missing or corrupt part must never be fetched
+// during speech. Only allow the fixed manifest for this runtime version.
+async function voicePart(path) {
+  const asset = voiceFiles[path]
+  if (!asset) return Response.error()
+  const cache = await caches.open('coptic-voice-v1')
+  const response = await cache.match(path)
+  if (!response || response.headers.get('X-Coptic-Hash') !== asset.hash) return Response.error()
+  if (/\.(m?js|wasm)$/.test(path)) {
+    const data = await response.arrayBuffer()
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
+    const actual = Array.from(digest, (n) => n.toString(16).padStart(2, '0')).join('')
+    if (data.byteLength !== asset.size || actual !== asset.hash) return Response.error()
+    return new Response(data, {
+      headers: {
+        'Content-Type': path.endsWith('.wasm') ? 'application/wasm' : 'text/javascript',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      },
+    })
+  }
+  return response
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== self.location.origin) return
-  if (url.pathname.startsWith('/runtime/litert-0.21.0/') && !url.search) {
+  if (url.pathname.startsWith('/runtime/voice-v1/') && !url.search) {
+    event.respondWith(voicePart(url.pathname))
+  } else if (url.pathname.startsWith('/runtime/litert-0.21.0/') && !url.search) {
     // Only the explicit installer may access the network for optional LiteRT assets.
     event.respondWith(
       caches

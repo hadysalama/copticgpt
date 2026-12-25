@@ -22,3 +22,7 @@ save-keys.sh
 dist
 
 scripts/*.py
+
+.gitattributes
+scripts/offline-chroma-requirements.txt
+scripts/ccel-works.json

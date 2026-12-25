@@ -1,0 +1,135 @@
+[
+  {
+    "pack": "runtime",
+    "path": "transformers.min.js",
+    "url": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js",
+    "size": 888173,
+    "hash": "aa5002b70e789798da263f5f99c62bd3e8fcd0c119258a493c40c180648365fa"
+  },
+  {
+    "pack": "runtime",
+    "path": "ort-wasm-simd-threaded.jsep.wasm",
+    "url": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/ort-wasm-simd-threaded.jsep.wasm",
+    "size": 21596019,
+    "hash": "c46655e8a94afc45338d4cb2b840475f88e5012d524509916e505079c00bfa39"
+  },
+  {
+    "pack": "runtime",
+    "path": "ort-wasm-simd-threaded.jsep.mjs",
+    "url": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/ort-wasm-simd-threaded.jsep.mjs",
+    "size": 44484,
+    "hash": "08fb86ec433c78bfb032c5d84a68b8e8e5a8d81268fa39e24314179a5767a5b9"
+  },
+  {
+    "pack": "dictation",
+    "path": "whisper-tiny/config.json",
+    "url": "https://huggingface.co/onnx-community/whisper-tiny/resolve/ff4177021cc41f7db950912b73ea4fdf7d01d8e7/config.json",
+    "size": 2243,
+    "hash": "46aeea0a406afbeb563fc8e59ca10609203df4299af6a83f73752fef369efd2d"
+  },
+  {
+    "pack": "dictation",
+    "path": "whisper-tiny/generation_config.json",
+    "url": "https://huggingface.co/onnx-community/whisper-tiny/resolve/ff4177021cc41f7db950912b73ea4fdf7d01d8e7/generation_config.json",
+    "size": 3772,
+    "hash": "f5c67e5a4f7102f8cb4d058bc95da276bbc19eeec997267c3bb0f25ef68facd1"
+  },
+  {
+    "pack": "dictation",
+    "path": "whisper-tiny/preprocessor_config.json",
+    "url": "https://huggingface.co/onnx-community/whisper-tiny/resolve/ff4177021cc41f7db950912b73ea4fdf7d01d8e7/preprocessor_config.json",
+    "size": 339,
+    "hash": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"
+  },
+  {
+    "pack": "dictation",
+    "path": "whisper-tiny/tokenizer.json",
+    "url": "https://huggingface.co/onnx-community/whisper-tiny/resolve/ff4177021cc41f7db950912b73ea4fdf7d01d8e7/tokenizer.json",
+    "size": 2480466,
+    "hash": "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566"
+  },
+  {
+    "pack": "dictation",
+    "path": "whisper-tiny/tokenizer_config.json",
+    "url": "https://huggingface.co/onnx-community/whisper-tiny/resolve/ff4177021cc41f7db950912b73ea4fdf7d01d8e7/tokenizer_config.json",
+    "size": 282683,
+    "hash": "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce"
+  },
+  {
+    "pack": "dictation",
+    "path": "whisper-tiny/onnx/encoder_model_quantized.onnx",
+    "url": "https://huggingface.co/onnx-community/whisper-tiny/resolve/ff4177021cc41f7db950912b73ea4fdf7d01d8e7/onnx/encoder_model_quantized.onnx",
+    "size": 10124990,
+    "hash": "2af4a414ca47aa30f61246017e5fe82b0a8d229281d1255ba666a2a7f6b84d19"
+  },
+  {
+    "pack": "dictation",
+    "path": "whisper-tiny/onnx/decoder_model_merged_quantized.onnx",
+    "url": "https://huggingface.co/onnx-community/whisper-tiny/resolve/ff4177021cc41f7db950912b73ea4fdf7d01d8e7/onnx/decoder_model_merged_quantized.onnx",
+    "size": 30719241,
+    "hash": "25e807a962b6349356d0ea5d0dfe530b7e5bf0e2a484aeca0359d03143faddd3"
+  },
+  {
+    "pack": "reading",
+    "path": "Kokoro-82M-v1.0-ONNX/config.json",
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/config.json",
+    "size": 44,
+    "hash": "df34b4f930b23447cd4dc410fabfb42eb3f24e803e6c3f97d618fb359380a36f"
+  },
+  {
+    "pack": "reading",
+    "path": "Kokoro-82M-v1.0-ONNX/tokenizer.json",
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/tokenizer.json",
+    "size": 3497,
+    "hash": "77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34"
+  },
+  {
+    "pack": "reading",
+    "path": "Kokoro-82M-v1.0-ONNX/tokenizer_config.json",
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/tokenizer_config.json",
+    "size": 113,
+    "hash": "be1cb066d6ef6b074b3f15e6a6dd21ac88ff3cdaedf325f0aaed686c70f75d20"
+  },
+  {
+    "pack": "reading",
+    "path": "Kokoro-82M-v1.0-ONNX/onnx/model_quantized.onnx",
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model_quantized.onnx",
+    "size": 92361116,
+    "hash": "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478"
+  },
+  {
+    "pack": "reading",
+    "path": "Kokoro-82M-v1.0-ONNX/voices/af_heart.bin",
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_heart.bin",
+    "size": 522240,
+    "hash": "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b"
+  },
+  {
+    "pack": "phonemizer",
+    "path": "phonemizer.js",
+    "url": "/runtime/voice-v1/phonemizer.js?install=1",
+    "size": 1322380,
+    "hash": "193481f474f7c1ea81df3195d18b45df8ef7254dbdccb3f193d60215c4897bec"
+  },
+  {
+    "pack": "piper",
+    "path": "ort.min.mjs",
+    "url": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0-dev.20250409-89f8206ba4/dist/ort.min.mjs",
+    "size": 355057,
+    "hash": "70869c209b39097fe577ac4c1ae60cbfdf1574747b2d644423c16ffd9af7f2b5"
+  },
+  {
+    "pack": "piper",
+    "path": "kathleen.onnx",
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6f75de497640247e030d7607ac2a5fe335b6f8e9/en/en_US/kathleen/low/en_US-kathleen-low.onnx",
+    "size": 63104526,
+    "hash": "87adf17f5326bc0782282147a8b9788406236245f0f9b0e68dacb651bc1de8b6"
+  },
+  {
+    "pack": "piper",
+    "path": "kathleen.json",
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6f75de497640247e030d7607ac2a5fe335b6f8e9/en/en_US/kathleen/low/en_US-kathleen-low.onnx.json",
+    "size": 4169,
+    "hash": "39ebab88416edce0f63781754651788620cb97b9bb73ddf3c01f28e29a648feb"
+  }
+]

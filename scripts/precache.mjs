@@ -29,17 +29,33 @@ for (const path of ['/apple-touch-icon.png', '/cross.png', ...manifest.icons.map
   if (!entries.includes(path)) throw Error('Missing app icon ' + path)
 }
 const worker = readFileSync('scripts/worker.js', 'utf8')
+const voiceAssets = JSON.parse(readFileSync('web/src/voiceAssets.json', 'utf8'))
+const voiceFiles = JSON.stringify(
+  Object.fromEntries(
+    voiceAssets.map(({ path, size, hash }) => ['/runtime/voice-v1/' + path, { size, hash }]),
+  ),
+)
 const version = createHash('sha256').update(worker)
+version.update(voiceFiles)
 for (const path of entries) version.update(path).update(readFileSync('dist' + path))
 writeFileSync(
   'dist/sw.js',
   `const assets = ${JSON.stringify(entries)}
 const entry = ${JSON.stringify(entry)}
+const voiceFiles = ${voiceFiles}
 const cacheId = 'coptic-${version.digest('hex').slice(0, 16)}'
 ` + worker,
 )
 
 // Ship the portable build on demand. It stays out of the default app cache.
+mkdirSync('dist/runtime/voice-v1', { recursive: true })
+const phonemizer = readFileSync('node_modules/phonemizer/dist/phonemizer.js')
+if (
+  createHash('sha256').update(phonemizer).digest('hex') !==
+  voiceAssets.find((asset) => asset.path === 'phonemizer.js')?.hash
+)
+  throw Error('The phonemizer differs from the pinned speech runtime.')
+writeFileSync('dist/runtime/voice-v1/phonemizer.js', phonemizer)
 const optional = 'dist/runtime/litert-0.21.0'
 mkdirSync(optional, { recursive: true })
 for (const ext of ['js', 'wasm']) {

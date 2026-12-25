@@ -1,0 +1,197 @@
+.voicePanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 15px;
+  margin: 14px 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+}
+.voicePanel > strong,
+.voiceInstalled,
+.voiceProgress,
+.voiceCapture,
+.voiceFeedback {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.voicePanel > strong {
+  font-size: 1.02rem;
+  color: var(--ink);
+}
+.voicePanel > strong svg,
+.voiceInstalled,
+.voiceInstall {
+  color: var(--accent);
+}
+.voicePanel label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 550;
+}
+.voicePanel select {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--paper);
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  padding: 8px;
+}
+.voicePanel .row.voiceInstall {
+  margin: 0;
+  min-height: 44px;
+  padding: 10px;
+  justify-content: center;
+  background: var(--shade);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.voiceSettings button:disabled {
+  opacity: 0.6;
+}
+.voiceInstalled {
+  font-size: 0.91rem;
+  font-weight: 550;
+}
+.dialogContent .voicePanel p {
+  font-size: 0.9rem;
+  margin: 0;
+  line-height: 1.45;
+}
+.voiceProgress progress {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--accent);
+}
+.voiceDictate,
+.voiceCapture {
+  margin-inline-start: auto;
+  color: var(--accent);
+}
+.voiceDictate {
+  min-width: 40px;
+  min-height: 40px;
+}
+.voiceDictate:disabled {
+  opacity: 0.45;
+}
+.tools .voiceDictate ~ .send {
+  margin-inline-start: 0;
+}
+.tools:has(.voiceDictate) {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) max-content;
+}
+.tools:has(.voiceDictate):has(.webToggle) {
+  grid-template-columns: minmax(0, max-content) max-content minmax(40px, 1fr) max-content;
+}
+.tools .voiceFeedback {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+.tools:has(.voiceDictate) .mode span {
+  min-width: 0;
+}
+.tools:has(.voiceDictate) .mode svg {
+  flex-shrink: 0;
+}
+.tools:has(.voiceCapture) > :not(.voiceCapture) {
+  display: none;
+}
+.voiceCapture {
+  width: 100%;
+  min-width: 0;
+  font-weight: 550;
+  font-size: 0.93rem;
+  background: var(--shade);
+  border-radius: 22px;
+  min-height: 44px;
+  padding-inline: 2px 6px;
+  gap: 6px;
+}
+.voiceCapture span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.voiceCapture time {
+  font-variant-numeric: tabular-nums;
+  color: var(--faded);
+}
+.voiceFinish {
+  color: white;
+  background: var(--blue);
+  margin-inline-start: auto;
+  min-height: 38px;
+  border-radius: 20px;
+  padding: 6px 12px;
+  font-weight: 600;
+  gap: 5px;
+}
+.voiceFinish svg {
+  width: 14px;
+  fill: currentColor;
+}
+.voiceCapture .icon,
+.voiceFeedback .icon {
+  min-width: 40px;
+  min-height: 40px;
+}
+.voiceFeedback {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex-basis: 100%;
+  order: 1;
+  line-height: 1.35;
+  font-size: 0.88rem;
+  color: var(--faded);
+  justify-content: space-between;
+}
+@media (min-width: 421px) and (max-width: 480px) {
+  .tools:has(.voiceDictate) .mode {
+    padding-inline: 7px;
+    gap: 5px;
+    font-size: 0.76rem;
+  }
+}
+@media (max-width: 420px) {
+  .tools:has(.voiceDictate) .webToggle span {
+    display: none;
+  }
+  .tools:has(.voiceDictate) .webToggle {
+    width: 38px;
+    min-height: 38px;
+  }
+  .tools:has(.voiceDictate) .webToggle svg:last-child {
+    display: none;
+  }
+}
+@media (max-width: 365px) {
+  .tools:has(.voiceDictate) .mode {
+    font-size: 0.74rem;
+  }
+  .voicePanel {
+    padding: 12px;
+  }
+  .voicePanel .row.voiceInstall {
+    font-size: 0.84rem;
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes voiceSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .voiceSpinner {
+    animation: voiceSpin 1.5s linear infinite;
+  }
+}

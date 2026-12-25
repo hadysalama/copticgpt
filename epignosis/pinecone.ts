@@ -4,6 +4,7 @@ import { references, passagesFromPages } from './verses.ts'
 import { dayReadings } from './synaxarium.ts'
 import { matchesCommentary, comparisonPassages, type comparisonQueries } from './compare.ts'
 import { modernNotes } from '../web/src/commentary.ts'
+import { bookCitation } from '../web/src/earlyLocations.ts'
 import titles from './commentaries.json' with { type: 'json' }
 
 export type Passage = { source: string; text: string; url?: string }
@@ -39,7 +40,13 @@ export function selectPassages(question: string, matches: Hit[]): Passage[] {
       return []
     }
     const parts = hit.body.split('\n')
-    if (!Array.isArray(locations) || locations.length !== parts.length) return []
+    if (
+      !Array.isArray(locations) ||
+      locations.length !== parts.length ||
+      !locations.every((l) => typeof l === 'string')
+    )
+      return []
+    const title = hit.title
     const excerpt = hit.topics.split(' — ')[1]
     const semantic = hit._clauses?.[1]
     const titleTokens = new Set(tokens(hit.title))
@@ -61,9 +68,9 @@ export function selectPassages(question: string, matches: Hit[]): Passage[] {
           0.17 / (1 + rank / 3) +
           (representative ? 0.06 : 0) +
           Math.min(context, 10) * 0.004
-        return { source: hit.title + ' · ' + locations[i], text, score, overlap }
+        return { ...bookCitation(title, locations[i]), text, score, overlap }
       })
-      .filter((item, i) => item.text.trim() && typeof locations[i] === 'string')
+      .filter((item) => item.text.trim())
     const best = options.sort((a, b) => b.score - a.score)[0]
     if (!best) return []
     // Semantic matches can have zero words in common across languages.
@@ -74,9 +81,9 @@ export function selectPassages(question: string, matches: Hit[]): Passage[] {
   const topSemantic = candidates.find((c) => c.semantic === 1)
   if (topSemantic) order.splice(2, 0, topSemantic)
   const result: Passage[] = []
-  for (const { source, text } of order) {
+  for (const { source, text, url } of order) {
     if (result.some((p) => p.source === source || p.text === text)) continue
-    result.push({ source, text })
+    result.push(url ? { source, text, url } : { source, text })
     if (result.length === 5) break
   }
   return result

@@ -36,6 +36,7 @@ The [Tester preview](https://copticgpt-test.vercel.app) uses the reader interfac
 - [Prompt sources](docs/PROMPT.md)
 - [Offline models](docs/OFFLINE-MODELS.md)
 - [Search imported books offline](docs/OFFLINE-LIBRARY.md)
+- [Read and search the early Church writings](docs/EARLY-WRITINGS.md)
 - [Prepare a private library and desktop Chroma](docs/OFFLINE-CHROMA.md)
 - [Private catalog](docs/LIBRARY-MANIFEST.md)
 - [Provider options and budget](docs/FREE-PROVIDERS.md)

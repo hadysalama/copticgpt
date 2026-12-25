@@ -8,7 +8,8 @@ import { gunzipSync } from 'node:zlib'
 export async function packageRuntime(assets) {
   // Android's resource packager can transparently inflate a .gz asset and
   // drop the suffix. Use the same regular JSON paths in both app bundles.
-  for (const book of ['en', 'ar', 'fathers']) {
+  const volumes = Array.from({ length: 8 }, (_, index) => 'early-' + index)
+  for (const book of ['en', 'ar', 'fathers', ...volumes]) {
     const path = 'dist/bible/' + book + '.json'
     const bytes = gunzipSync(await readFile(path + '.gz'))
     JSON.parse(bytes.toString('utf8'))

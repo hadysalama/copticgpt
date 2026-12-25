@@ -2,7 +2,7 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "functions": { "api/*.ts": { "maxDuration": 180, "includeFiles": "{epignosis/*.ts,epignosis/verses.json.gz,epignosis/*.json,web/src/qa-schema.ts,web/src/library.ts,web/src/pastoral.ts,web/src/prompt.ts,web/src/citations.ts,web/src/commentary.ts}" } },
+  "functions": { "api/*.ts": { "maxDuration": 180, "includeFiles": "{epignosis/*.ts,epignosis/verses.json.gz,epignosis/*.json,web/src/qa-schema.ts,web/src/library.ts,web/src/pastoral.ts,web/src/prompt.ts,web/src/citations.ts,web/src/commentary.ts,web/src/earlyData.ts,web/src/earlyLocations.ts}" } },
   "headers": [
     {"source": "/(.*)", "headers": [
       {"key":"X-Content-Type-Options","value":"nosniff"},

@@ -3,6 +3,7 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { gzipReader } from './gzip.ts'
+import { bookCitation } from './earlyLocations.ts'
 
 export type LibraryInfo = {
   id: string
@@ -260,7 +261,7 @@ export function bestPassage(row: LibraryRow, terms: string[], semantic: boolean)
     const value = hits + (containsPhrase(tokens, terms) ? 3 : 0) + (inTopic ? 0.5 : 0)
     if (value <= best) continue
     best = value
-    result = { source: row.title + ' · ' + row.locations[i], passage: text }
+    result = { ...bookCitation(row.title, row.locations[i]), passage: text }
   }
   return result
 }

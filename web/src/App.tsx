@@ -1,5 +1,5 @@
 import { qa, qaMode, draftEdit, resetDraft } from './qa.ts'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { App as MobileApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
@@ -98,9 +98,11 @@ const sameTurn = (a: Turn, b: Turn) =>
   a.sources.every((source, i) => source === b.sources[i] && a.links?.[i] === b.links?.[i])
 type Chat = { id: string; turns: Turn[] }
 const companionTitle = 'How to use CopticGPT inside ChatGPT & Claude'
+const EarlyWritings = lazy(async () => ({ default: (await import('./EarlyWritings.tsx')).EarlyWritings }))
 type Panel =
   | typeof companionTitle
   | 'Study library'
+  | 'Early Church writings'
   | 'Search chats'
   | 'Saved answers'
   | 'Settings'
@@ -438,6 +440,7 @@ export default function App() {
         (
           {
             'Study library': 'library',
+            'Early Church writings': 'library',
             'Search chats': 'chats',
             'Saved answers': 'saved',
             Settings: 'settings',
@@ -569,7 +572,7 @@ export default function App() {
           }
           return
         }
-        const study = await studyRequest(question, offline.state === 'ready')
+        const study = await studyRequest(question, offline.state === 'ready', controller.signal)
         if (controller.signal.aborted) return
         if (study.turn) {
           add(study.turn)
@@ -780,8 +783,21 @@ export default function App() {
             </>
           )
         )
+      case 'Early Church writings':
+        return (
+          <Suspense fallback={<p role="status">Opening the library…</p>}>
+            <EarlyWritings onRead={showReading} busy={!!busy || dictating} />
+          </Suspense>
+        )
       case 'Study library':
-        return <LibraryPanel open={showGuide} status={status} share={shareAnswer} />
+        return (
+          <>
+            <button className="row" onClick={() => open('Early Church writings')}>
+              <LibraryBig /> Early Church writings <ChevronRight />
+            </button>
+            <LibraryPanel open={showGuide} status={status} share={shareAnswer} />
+          </>
+        )
       case 'Today':
         return (
           <>
@@ -876,6 +892,9 @@ export default function App() {
         return (
           <>
             <OfflineScripture onRead={showReading} busy={!!busy || dictating} />
+            <button className="row" onClick={() => open('Early Church writings')}>
+              <LibraryBig /> Early Church writings <ChevronRight />
+            </button>
             <BooksSection onRead={showReading} busy={!!busy || dictating} />
             <details className="offlineSection">
               <summary>Coptic calendar, Synaxarium &amp; Agpeya</summary>

@@ -88,6 +88,8 @@ async function main() {
       return (await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname)
     })
     for (const file of ['en', 'ar', 'fathers']) assert(cached.includes('/bible/' + file + '.json.gz'))
+    for (let i = 0; i < 8; i++) assert(cached.includes('/bible/early-' + i + '.json.gz'))
+    assert(cached.some((path) => path.includes('earlySearch.worker')))
     assert(cached.some((path) => path.includes('document.worker')))
     await context.setOffline(true)
     disconnected = true
@@ -105,7 +107,8 @@ async function main() {
       'Focus should move into study library',
     )
     assert.equal(await button('Study guides', dialog).getAttribute('aria-pressed'), 'true')
-    const list = dialog.locator('.dialogContent > button.row')
+    assert(await button('Early Church writings', dialog).isVisible())
+    const list = dialog.locator('.dialogContent > button.row:has(> span)')
     assert.equal(await list.count(), 60)
     assert.deepEqual(
       await list.locator('span').evaluateAll((nodes) => nodes.map((el) => el.firstChild.textContent)),
@@ -281,6 +284,7 @@ async function main() {
       ['Fathers on 1 John 5:16', /cross-references/],
       ['Coptic date for January 7, 2027', /29 Kiahk 1743/],
       ['When do we pray the Sixth Hour?', /noon/],
+      ['Search the Fathers for unmixed union', /unmixed union/i],
     ]) {
       const n = await articles.count()
       await ask.fill(question)
@@ -290,10 +294,14 @@ async function main() {
       const text = await answer.textContent()
       assert.match(text, check, question + ' => ' + text.slice(-260))
       assert.equal(await articles.nth(n).locator('h3 small').textContent(), 'Offline')
+      if (question.includes('unmixed union')) {
+        const link = articles.nth(n).locator('.sources a').filter({ hasText: 'Letter 39' })
+        assert.match(await link.first().getAttribute('href'), /commons\.wikimedia\.org.*&page=296$/)
+      }
     }
     await checkWidth('offline conversation')
     const expected = await articles.locator('.prose').allTextContents()
-    assert.equal(expected.length, 8)
+    assert.equal(expected.length, 9)
     await page.reload({ waitUntil: 'domcontentloaded' })
     await button('CopticGPT Offline').waitFor()
     await button('Open menu').click()
@@ -302,11 +310,11 @@ async function main() {
       .getByRole('button', { name: guides[0].question, exact: true })
       .first()
       .click()
-    await articles.nth(7).waitFor()
+    await articles.nth(8).waitFor()
     assert.deepEqual(await articles.locator('.prose').allTextContents(), expected)
     assert.equal(await articles.nth(2).locator('.sources>div').count(), 16)
     await checkWidth('offline history')
-    console.log('Five offline composer turns and complete conversation replay passed')
+    console.log('Six offline composer turns and complete conversation replay passed')
     assert.deepEqual(faults, [])
   } finally {
     await browser.close()

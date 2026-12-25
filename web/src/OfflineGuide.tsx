@@ -133,6 +133,18 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
         )}
       </details>
       <details>
+        <summary>Read the early Church</summary>
+        <p>
+          Open <strong>Early Church writings</strong> to browse by author or title. Enter a phrase and
+          choose <strong>Search text</strong> to look inside the downloaded English texts. Select a passage
+          to read the surrounding pages, or open it in chat to listen and share.
+        </p>
+        <p>
+          In CopticGPT Offline, try “Search the Fathers for baptism” or “Fathers on 1 John 5:16”.
+          Neither needs a model. Turn off <strong>Offline only</strong> to see editions you can visit online.
+        </p>
+      </details>
+      <details>
         <summary>Search your own books</summary>
         <p>
           Open <strong>My offline books</strong> and choose an Epignosis library from Files. You can search by

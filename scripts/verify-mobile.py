@@ -49,6 +49,7 @@ def verify(archive, dist):
                 previous = data[-512:]
     required = [
         'index.html', 'bible/en.json', 'bible/ar.json', 'bible/fathers.json',
+        *[f'bible/early-{i}.json' for i in range(8)],
         'runtime/voice-v1/transformers.min.js', 'runtime/voice-v1/ort.min.js',
         'runtime/voice-v1/ort-wasm-simd-threaded.jsep.wasm',
         'runtime/voice-v1/ort-wasm-simd-threaded.jsep.js', 'runtime/voice-v1/phonemizer.js',

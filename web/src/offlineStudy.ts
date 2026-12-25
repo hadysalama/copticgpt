@@ -6,6 +6,7 @@ import {
   type BibleVerse,
 } from './offlineBible.ts'
 import { calendarAnswer } from './offlineCalendarTools.ts'
+import { earlySearchTerm, earlySearchTurn } from './earlySearch.ts'
 import { broadCommentary, namedWriters } from './commentary.ts'
 import { offlineCommentaries, offlineFatherExplanation } from './offlineFathers.ts'
 import { confessionSupport, type Turn } from './library.ts'
@@ -115,7 +116,11 @@ export async function fathersTurn(question: string, ref: string): Promise<Turn> 
 }
 export type OfflineReading = { label: string; text: string }
 type StudyResult = { turn?: Turn; reading?: OfflineReading }
-export async function studyRequest(question: string, hasModel: boolean): Promise<StudyResult> {
+export async function studyRequest(
+  question: string,
+  hasModel: boolean,
+  signal?: AbortSignal,
+): Promise<StudyResult> {
   const support = confessionSupport(question)
   if (support) return { turn: { ...support, kind: 'Offline', model: 'Pastoral guidance' } }
   const local = calendarAnswer(question)
@@ -136,7 +141,10 @@ export async function studyRequest(question: string, hasModel: boolean): Promise
       turn.answer = (language === 'ar' ? 'أول ٢٠ نتيجة' : 'First 20 matching verses') + '\n\n' + turn.answer
     return { turn }
   }
-  if (!match) return {}
+  if (!match) {
+    const search = earlySearchTerm(question)
+    return search ? { turn: await earlySearchTurn(question, search, signal) } : {}
+  }
   const { ref, verses } = match
   if (wantsFathers.test(question) || broadCommentary(question) || namedWriters(question).length) {
     const found = await fathersTurn(question, ref)

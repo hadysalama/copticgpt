@@ -217,7 +217,7 @@ export function bookTurn(query: string, matches: Match[], byMeaning: boolean): T
         ? 'لم أجد هذه الكلمات في مكتبتك. جرّب عبارة أقصر.'
         : 'No matching passages in your imported library. Try a shorter phrase.',
     sources: matches.map((m) => m.source),
-    links: references || edition ? matches.map((m) => m.url ?? null) : undefined,
+    links: references || edition || matches.some((m) => m.url) ? matches.map((m) => m.url ?? null) : undefined,
   }
 }
 

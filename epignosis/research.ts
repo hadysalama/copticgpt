@@ -51,7 +51,7 @@ const descriptors = {
 }
 
 async function askPlanner(question: string, options: Options, model: string): Promise<Call | undefined> {
-  if (options.quota?.exhausted()) return
+  if (options.quota?.exhausted() || options.reserve?.() === false) return
   options.mark?.('planner')
   options.notify?.(
     model === toolCaller ? 'Choosing a tool with ScaleDown' : 'Choosing a tool with the selected model',
@@ -160,27 +160,33 @@ export async function research(question: string, history: Turn[], options: Optio
   const patristic = broad || asksForFathers(question) || asksForFathers(prior)
   const started = Date.now()
   const notify = options.notify ?? (() => {})
-  const service = requestedService(question, options.now)
-  const day = options.calendar && synaxariumDay(question, options.now)
-  const comparisons = options.comparison ? comparisonQueries(question) : []
-  const quote = /(?:check|verify|quote|who (?:said|wrote)|did .* say|مصدر|قال)/i.test(question)
-    ? question.match(/[“"«]([^”"»]{12,360})[”"»]/u)?.[1]
-    : undefined
+  const webAllowed = options.web && !request.personal
+  const service = !request.personal && requestedService(question, options.now)
+  const day = !request.personal && options.calendar && synaxariumDay(question, options.now)
+  const comparisons = !request.personal && options.comparison ? comparisonQueries(question) : []
+  const quote =
+    !request.personal && /(?:check|verify|quote|who (?:said|wrote)|did .* say|مصدر|قال)/i.test(question)
+      ? question.match(/[“"«]([^”"»]{12,360})[”"»]/u)?.[1]
+      : undefined
   const special = !!(service || day || comparisons.length || quote)
   let direct = request.direct && !special && !verse && !patristic
-  const wantsOnline = options.web && request.online
+  let synthesized = false
+  const wantsOnline = webAllowed && request.online
   // A permission setting is not a search request. Search the web only for an
   // online intent, a validated planner choice or a gap in local evidence.
   const needsOnline = (call: Call | undefined, passages: Passage[]) =>
-    options.web &&
+    webAllowed &&
     !direct &&
     (wantsOnline || call?.name === 'search_web' || !passages.length || (patristic && passages.length < 2))
-  const search = async (query: string) => {
-    try {
-      return (await options.search?.(query)) ?? []
-    } catch {
-      return []
-    }
+  const searched = new Map<string, Promise<Passage[]>>()
+  const search = (query: string) => {
+    const previous = searched.get(query)
+    if (previous) return previous
+    const hits = Promise.resolve()
+      .then(() => options.search?.(query) ?? [])
+      .catch(() => [])
+    searched.set(query, hits)
+    return hits
   }
   const graph = new StateGraph(Research)
     .addNode('route', async () => {
@@ -254,7 +260,7 @@ export async function research(question: string, history: Turn[], options: Optio
             : service.name === 'lookup_lexicon'
               ? 'Royal Archives Greek lexicon'
               : 'Royal Archives parallel Bible'
-        if (!options.web && !readings.length)
+        if (!webAllowed && !readings.length)
           return {
             tools: steps,
             result: {
@@ -265,7 +271,7 @@ export async function research(question: string, history: Turn[], options: Optio
                 '. Your permission is needed before making that request.',
             },
           }
-        if (options.web) {
+        if (webAllowed) {
           notify('Consulting ' + title)
           const hits = await readService(service, options.signal).catch(() => [])
           options.mark?.(
@@ -297,10 +303,12 @@ export async function research(question: string, history: Turn[], options: Optio
     })
     .addNode('lookup', async ({ tools, passages }) => {
       notify('Finding patristic references to ' + verse!.label)
-      const hits = await options.fathers!(verse!.key, question).catch(() => {
-        options.problem?.('lookup_error')
-        return []
-      })
+      const hits = await options.fathers!(verse!.key, request.personal ? verse!.label : question).catch(
+        () => {
+          options.problem?.('lookup_error')
+          return []
+        },
+      )
       options.mark?.('patristics', hits.length)
       options.evidence?.(hits)
       if (hits.length) notify('Reading the surrounding passages in ' + hits.length + ' sources')
@@ -310,10 +318,19 @@ export async function research(question: string, history: Turn[], options: Optio
       }
     })
     .addNode('library', async ({ call, tools, passages }) => {
-      const query = call?.name === 'search_library' ? call.query : (verse?.label ?? question)
+      // When someone asks for sources in a personal situation, look up the
+      // topic or verse only. Keep their account out of external search tools.
+      const query = request.personal
+        ? (verse?.label ??
+          (/confess|اعتراف/i.test(question)
+            ? 'Coptic Orthodox guidance on changing a spiritual father'
+            : 'Coptic Orthodox pastoral care and spiritual guidance'))
+        : call?.name === 'search_library'
+          ? call.query
+          : (verse?.label ?? question)
       notify('Searching the Epignosis library')
       const secondary =
-        options.workflow === 'deep' && !patristic
+        options.workflow === 'deep' && !patristic && !request.personal
           ? query !== question
             ? question
             : (verse?.label ??
@@ -408,6 +425,7 @@ export async function research(question: string, history: Turn[], options: Optio
         options.evidence?.(passages)
         return { tools, result: null }
       }
+      synthesized = true
       notify(
         direct
           ? 'Preparing a personal response'
@@ -433,6 +451,11 @@ export async function research(question: string, history: Turn[], options: Optio
           })
         } catch (error) {
           const message = error instanceof Error ? error.message : ''
+          if (message === 'App quota exhausted') {
+            limited = true
+            options.problem?.('app_quota')
+            return null
+          }
           if (message === 'Free quota exhausted' || message === 'Provider busy') {
             limited = true
             options.problem?.(message === 'Free quota exhausted' ? 'provider_quota' : 'provider_busy')
@@ -462,9 +485,9 @@ export async function research(question: string, history: Turn[], options: Optio
       const remaining = 160_000 - (Date.now() - started)
       const fallback =
         !limited &&
-        (options.deep || (!!options.workflow && !result)) &&
+        (options.deep || !!options.workflow) &&
         (passages.length > 0 || direct) &&
-        (!result || (patristic && !result.sources.length)) &&
+        !result &&
         remaining > 6500 &&
         !options.signal.aborted
       if (fallback) {
@@ -484,14 +507,8 @@ export async function research(question: string, history: Turn[], options: Optio
           : (explicit?.label ?? tokens(question).slice(0, 6).join(' '))
 
       notify('Checking another library query')
-      const more = alternate ? await search(alternate) : []
-      if (
-        options.web &&
-        alternate &&
-        !request.personal &&
-        !passages.some((p) => p.source.startsWith('Web · ')) &&
-        !patristic
-      ) {
+      const more = alternate && !searched.has(alternate) ? [...(await search(alternate))] : []
+      if (webAllowed && alternate && !passages.some((p) => p.source.startsWith('Web · ')) && !patristic) {
         notify('Looking for other web references')
         const hits = await webSearch(alternate, options.signal).catch(() => [])
         options.mark?.('web', hits.length)
@@ -517,7 +534,7 @@ export async function research(question: string, history: Turn[], options: Optio
             ? 'special'
             : verse && options.fathers && (patristic || call?.name === 'lookup_fathers')
               ? 'lookup'
-              : wantsOnline || (options.web && call?.name === 'search_web')
+              : wantsOnline || (webAllowed && call?.name === 'search_web')
                 ? 'online'
                 : 'library',
       ['special', 'lookup', 'library', 'synthesize', 'online'],
@@ -551,6 +568,7 @@ export async function research(question: string, history: Turn[], options: Optio
       ({ result, call, retried }) =>
         !direct &&
         !special &&
+        !request.personal &&
         !retried &&
         result &&
         !result.sources.length &&
@@ -567,5 +585,5 @@ export async function research(question: string, history: Turn[], options: Optio
     { tools: [], passages: [], result: null, retried: false },
     { signal: options.signal, recursionLimit: 12 },
   )
-  return { ...state, direct }
+  return { ...state, direct, synthesized }
 }

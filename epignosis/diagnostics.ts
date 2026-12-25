@@ -29,6 +29,7 @@ export type Issue =
   | 'invalid_json'
   | 'timeout'
   | 'provider_quota'
+  | 'app_quota'
   | 'provider_busy'
   | 'provider_error'
   | 'invalid_answer'

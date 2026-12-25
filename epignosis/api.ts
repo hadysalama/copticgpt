@@ -1,5 +1,5 @@
 import { FreeQuota } from './availability.ts'
-import { reading } from './reading.ts'
+import { commentaryReadings, reading } from './reading.ts'
 import { qaBatch, recordQA } from './qa.ts'
 import { asksForFathers, parseVerse } from './verses.ts'
 import { appStage, releaseId, database, diagnostic } from './diagnostics.ts'
@@ -211,16 +211,21 @@ export function createApp(env: NodeJS.ProcessEnv) {
       res.sendStatus(400)
       return
     }
-    const today = new Date().toISOString().slice(0, 10)
-    if (today !== day) {
-      day = today
-      used = 0
+    // Reserve one slot per question just before its first shared model call.
+    // Local checks, deterministic tools and BYOK retrieval consume no slots.
+    let reserved: boolean | undefined
+    const reserve = () => {
+      if (custom) return false
+      if (reserved !== undefined) return reserved
+      const today = new Date().toISOString().slice(0, 10)
+      if (today !== day) {
+        day = today
+        used = 0
+      }
+      reserved = used < daily
+      if (reserved) used++
+      return reserved
     }
-    if (!custom && used >= daily) {
-      res.sendStatus(429)
-      return
-    }
-    if (!custom) used++
     const trace = diagnostic(
       env,
       model.id,
@@ -309,6 +314,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
       const prior = history as Turn[]
       const options = {
         quota,
+        reserve,
         apiKey: custom ? '' : env.OPENROUTER_API_KEY!,
         workflow,
         reasoning,
@@ -339,32 +345,43 @@ export function createApp(env: NodeJS.ProcessEnv) {
         state?.passages ?? (await search?.search(question)) ?? []
       const result = state ? state.result : await reason(question, prior, passages, options).catch(() => null)
       const tools = state?.tools
+      if (reserved === false && !stream && !result) {
+        trace.problem('app_quota')
+        trace.finish('error')
+        res.sendStatus(429)
+        return
+      }
       if (custom && !result) {
         // Private books stay on the server. Send only public linked evidence and original notes.
-        const readings = [
-          ...passages
-            .filter((p) => p.url?.startsWith('https://'))
-            .map(({ source, text, url }) => ({ source, text: text.slice(0, 1600), url })),
-          ...(state?.direct ? [] : findGuides(question))
-            .slice(0, 2)
-            .map((g) => ({ source: g.source, text: g.answer, url: g.href })),
-        ].slice(0, 5)
-        const sources = [...new Set(passages.map((p) => p.source))]
+        const linked = passages
+          .filter((p) => p.url?.startsWith('https://'))
+          .map(({ source, text, url }) => ({ source, text: text.slice(0, 1600), url }))
+        const saved = state?.direct || linked.length ? [] : commentaryReadings(question, replyLanguage)
+        const readings = saved.length
+          ? saved
+          : [
+              ...linked,
+              ...(state?.direct ? [] : findGuides(question))
+                .slice(0, 2)
+                .map((g) => ({ source: g.source, text: g.answer, url: g.href })),
+            ].slice(0, 5)
+        const evidence = saved.length ? saved : passages
+        const sources = [...new Set(evidence.map((p) => p.source))]
         finish({
           question,
           kind: 'Search',
           answer: 'Sources for your model',
           sources,
-          links: sourceLinks(sources, passages),
+          links: sourceLinks(sources, evidence),
           tools,
           readings,
         })
         return
       }
-      if (!result || (agent && !state?.direct && !result.sources.length && passages.length)) {
+      if (!result || (!state?.direct && !result.sources.length && (!state || state.synthesized))) {
         const issue = trace.details().issue
         const note =
-          issue === 'provider_quota'
+          issue === 'provider_quota' || issue === 'app_quota'
             ? 'Today’s free AI requests have run out.'
             : issue === 'provider_busy'
               ? 'The AI service is busy right now.'
@@ -374,8 +391,9 @@ export function createApp(env: NodeJS.ProcessEnv) {
         const guide = reading(question, passages, state?.direct ?? false, replyLanguage)
         if (guide) {
           const saved = /\p{Script=Arabic}/u.test(guide.answer)
-            ? (issue === 'provider_quota' ? 'نَفِدَت طلبات الذكاء الاصطناعي المجانية لهذا اليوم. ' : '') +
-              'هذه قراءة محفوظة مسبقًا.'
+            ? (issue === 'provider_quota' || issue === 'app_quota'
+                ? 'نَفِدَت طلبات الذكاء الاصطناعي المجانية لهذا اليوم. '
+                : '') + 'هذه قراءة محفوظة مسبقًا.'
             : note + ' This is a saved guide.'
           finish({ ...guide, tools, answer: guide.answer + '\n\n' + saved })
           return
@@ -397,7 +415,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
       }
       finish({
         question,
-        kind: 'AI',
+        kind: state && !state.synthesized ? 'Search' : 'AI',
         ...result,
         consent,
         tools,

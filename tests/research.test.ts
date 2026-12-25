@@ -280,30 +280,90 @@ test('personal support uses one direct answer with zero lookups, even with Web e
       ],
     })
   })
-  for (const workflow of ['ai', 'agent', 'deep'] as const) {
-    const state = await research(
-      'I want to change my father of confession. I felt dismissed. What should I do?',
-      [],
-      {
-        ...options,
-        workflow,
-        deep: workflow === 'deep',
-        web: true,
-        search: () => {
-          events.push('library')
-          return []
-        },
-        fathers: async () => {
-          events.push('fathers')
-          return []
-        },
+  for (const [workflow, prompt] of [
+    ['ai', 'I want to change my father of confession. I felt dismissed. What should I do?'],
+    ['agent', 'I feel hurt by my priest today. Can we talk?'],
+    ['deep', 'My pastor said “please check this with the bishop” today. How should I respond?'],
+  ] as const) {
+    const state = await research(prompt, [], {
+      ...options,
+      workflow,
+      deep: workflow === 'deep',
+      web: true,
+      search: () => {
+        events.push('library')
+        return []
       },
-    )
+      fathers: async () => {
+        events.push('fathers')
+        return []
+      },
+    })
     assert(state.direct)
     assert.match(state.result!.answer, /another trusted priest/)
     assert.deepEqual(state.result!.sources, [])
   }
   assert.deepEqual(events, Array(3).fill('https://openrouter.ai/api/v1/chat/completions'))
+})
+
+test('personal requests for official guidance never send the story to search tools', async (t) => {
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    requests.push(url)
+    return reply([])
+  })
+  const queries: string[] = []
+  for (const q of [
+    'Is it allowed to switch my confessor? My name is Example.',
+    'I am switching spiritual father today. Are there official sources?',
+    'أب اعترافي جرحني اليوم، هل توجد تعاليم كنسية؟',
+  ]) {
+    const before = queries.length
+    const state = await research(q, [], {
+      ...options,
+      web: true,
+      workflow: 'deep',
+      search: (term) => {
+        queries.push(term)
+        return []
+      },
+    })
+    assert.equal(state.direct, false)
+    assert.equal(queries.length, before + 1)
+    assert(!state.tools.some((tool) => tool.includes('Web')))
+  }
+  assert(requests.every((url) => url === 'https://openrouter.ai/api/v1/chat/completions'))
+  assert(
+    queries.every(
+      (q) =>
+        q === 'Coptic Orthodox guidance on changing a spiritual father' ||
+        q === 'Coptic Orthodox pastoral care and spiritual guidance',
+    ),
+  )
+})
+
+test('deep research only asks again after empty paragraphs when it found new evidence', async (t) => {
+  let generated = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    generated++
+    return reply([])
+  })
+  const queries: string[] = []
+  const search = (term: string) => {
+    queries.push(term)
+    return [{ source: 'Second', text: 'A separate excerpt.' }]
+  }
+  await research(question, [], { ...options, workflow: 'deep', search })
+  assert.equal(queries.length, 1)
+  assert.equal(generated, 1)
+  await research(question, [], {
+    ...options,
+    workflow: 'deep',
+    search,
+    fathers: async () => [{ source: 'First', text: 'A patristic excerpt.' }],
+  })
+  assert.equal(queries.length, 2)
+  assert.equal(generated, 3)
 })
 
 test('all commentary combines modern and patristic sources, with no extraneous planner or web calls', async (t) => {

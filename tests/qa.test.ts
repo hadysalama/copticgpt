@@ -34,6 +34,22 @@ test('production always uses the tester view, even if promoted from a debug prev
   assert.equal(appStage({ VERCEL_ENV: 'preview', COPTIC_STAGE: 'dev' }), 'dev')
   assert.equal(appStage({ VERCEL_ENV: 'production', COPTIC_STAGE: 'dev' }), 'production')
 })
+test('a busy endpoint does not pause other providers or mark the daily free quota spent', async () => {
+  const quota = new FreeQuota()
+  for (const message of [
+    'Quota exceeded for tokens per minute on this model',
+    'Daily token budget exhausted for a provider',
+    'Rate limit exceeded: free-models-per-minute.',
+    'This endpoint has 1000 requests per day.',
+  ]) {
+    await quota.check(Response.json({ error: { message } }, { status: 429 }))
+    assert.equal(quota.exhausted(), false)
+  }
+  await quota.check(
+    Response.json({ error: { message: 'Daily limit for free models reached' } }, { status: 429 }),
+  )
+  assert.equal(quota.exhausted(), true)
+})
 test('a shared free quota stops model retries without stopping reference lookup', async (t) => {
   let calls = 0,
     lookups = 0

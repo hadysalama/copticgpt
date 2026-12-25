@@ -9,7 +9,11 @@ export class FreeQuota {
     if (response.status !== 429) return
     const error = await response.json().catch(() => null)
     const message = String(error?.error?.message ?? '')
-    if (/free-models-per-day|daily|per day|daily_quota|quota exceeded/i.test(message)) {
+    if (
+      /\bfree[-_ ]models?[-_ ]per[-_ ]day\b|\bfree (?:models?|requests?)\b.{0,45}\b(?:per day|daily)\b|\bdaily\b.{0,45}\bfree (?:models?|requests?)\b/i.test(
+        message,
+      )
+    ) {
       const reset = Number(response.headers.get('x-ratelimit-reset'))
       const ms = reset < 1e12 ? reset * 1000 : reset
       const now = Date.now()

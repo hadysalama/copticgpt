@@ -73,6 +73,29 @@ test('custom provider uses only the chosen endpoint, with no stored key or hidde
   }
   assert.equal(count, 4)
 })
+test('a provider answering in the wrong script does not trigger a second paid request', async (t) => {
+  const config = connectProvider({ model, endpoint, protocol: 'chat' }, key)
+  t.after(resetProvider)
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return Response.json({ choices: [{ message: { content: mockText } }] })
+  })
+  await assert.rejects(
+    completeWithProvider(
+      { kind: 'Search', question, answer: '', sources: [], readings: [{ text: 'A note.', source: 'Guide' }] },
+      {
+        consent: 'custom/' + config.id + '/guides/agent/allow-retention',
+        history: [],
+        workflow: 'ai',
+        replyLanguage: 'ar',
+      },
+      new AbortController().signal,
+    ),
+    /different writing system/,
+  )
+  assert.equal(calls, 1)
+})
 test('Epignosis custom retrieval works without OpenRouter and never proxies provider credentials', async (t) => {
   const real = globalThis.fetch
   const server = createApp({}).listen(0, '127.0.0.1')

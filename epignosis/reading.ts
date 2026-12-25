@@ -1,6 +1,7 @@
 import { confessionSupport, localAnswer, type Turn } from '../web/src/library.ts'
 import { modernSelection } from '../web/src/commentary.ts'
 import { parseVerse } from './verses.ts'
+import { intent } from './routing.ts'
 import type { Passage } from './pinecone.ts'
 
 // Handwritten study material for use even if the model is unavailable.
@@ -37,25 +38,36 @@ const notes = new Map([
     ],
   ],
 ])
+export function commentaryReadings(question: string, replyLanguage = '') {
+  const verse = parseVerse(question)
+  const early = verse && notes.get(verse.key)
+  if (!verse || !early) return []
+  const { notes: modern, includeFathers } = modernSelection(question, verse.key)
+  const wantsCommentary =
+    /\b(?:ecfs?|fathers?|commentar(?:y|ies)|explain|meaning|patristic\w*|interpret\w*)\b|ال[اآ]باء|تفسير|تفاسير|اشرح|معن[ىي]/iu.test(
+      question,
+    )
+  const ar = replyLanguage ? replyLanguage === 'ar' : /\p{Script=Arabic}/u.test(question)
+  return [...(includeFathers && wantsCommentary ? early : []), ...modern].map((e) => ({
+    source: e.source,
+    url: e.url,
+    text: e[ar ? 'ar' : 'en'],
+  }))
+}
+
 export function reading(
   question: string,
   passages: Passage[],
   direct: boolean,
   replyLanguage = '',
 ): Turn | undefined {
-  if (direct) {
+  if (direct || intent(question).personal) {
     const response = confessionSupport(question)
     if (response) return response
   }
   const verse = parseVerse(question)
-  const early = verse && notes.get(verse.key)
-  if (verse && early) {
-    const { notes: modern, includeFathers } = modernSelection(question, verse.key)
-    const wantsCommentary =
-      /\b(?:ecfs?|fathers?|commentar(?:y|ies)|explain|meaning|patristic\w*|interpret\w*)\b|ال[اآ]باء|تفسير|تفاسير|اشرح|معن[ىي]/iu.test(
-        question,
-      )
-    const entries = [...(includeFathers && wantsCommentary ? early : []), ...modern]
+  if (verse && notes.has(verse.key)) {
+    const entries = commentaryReadings(question, replyLanguage)
     if (!entries.length) return
     const related = passages.filter(
       (p) => !entries.some((e) => p.source.split(' · ')[0] === e.source.split(' · ')[0]),
@@ -74,7 +86,7 @@ export function reading(
       question,
       answer: [
         lead,
-        ...entries.map((e, i) => e[ar ? 'ar' : 'en'] + ' [' + (i + 1) + ']'),
+        ...entries.map((e, i) => e.text + ' [' + (i + 1) + ']'),
         ...(related.length ? [more] : []),
       ].join('\n\n'),
       sources: [...entries.map((e) => e.source), ...related.map((p) => p.source)],

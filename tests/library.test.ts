@@ -116,6 +116,32 @@ test('wrong-language responses are retried without expanding the reading list', 
   assert.equal(seen.length, 2)
   assert.deepEqual(seen[0], seen[1])
 })
+test('a requested Arabic answer is checked for both direct and sourced replies', async (t) => {
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    const text = ++calls % 2 ? 'This answer is in English.' : 'هذا جواب باللغة العربية.'
+    const content = body.response_format ? JSON.stringify({ paragraphs: [{ text, citations: [1] }] }) : text
+    return Response.json({
+      model: body.model,
+      usage: { cost: 0 },
+      choices: [{ finish_reason: 'stop', message: { content } }],
+    })
+  })
+  for (const direct of [false, true]) {
+    const answer = await reason('Hello', [], [{ source: 'A', text: 'A note.' }], {
+      direct,
+      replyLanguage: 'ar',
+      model: { id: 'test:free', name: 'Test', reasoning: false, structured: true },
+      apiKey: 'fake',
+      signal: AbortSignal.timeout(2000),
+      deep: false,
+    })
+    assert.match(answer.answer, /بالعربية|باللغة العربية/)
+    assert.deepEqual(answer.sources, direct ? [] : ['A'])
+  }
+  assert.equal(calls, 4)
+})
 test('server enforces origin, size, consent and the per-process request budget before external calls', async (t) => {
   const realFetch = fetch
   t.mock.method(globalThis, 'fetch', (url: string, options: RequestInit) => {
@@ -159,6 +185,62 @@ test('server enforces origin, size, consent and the per-process request budget b
   assert.equal((await ask({ ...ai, consent: status.model + '/guides/allow-retention' })).status, 429)
   assert.equal((await ask({ ...ai, mode: 'search', consent: 'search/guides' })).status, 503)
   assert.equal((await (await ask({ ...ai, question: 'I want to hurt myself' })).json()).kind, 'Help')
+})
+
+test('the last shared AI slot survives tools, empty retrieval, saved commentary and BYOK', async (t) => {
+  const app = createApp({ OPENROUTER_API_KEY: 'fake', DAILY_AI_LIMIT: '1' })
+  const server = app.listen(0, '127.0.0.1')
+  t.after(() => {
+    server.close()
+  })
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const origin = 'http://127.0.0.1:' + address.port
+  const request = globalThis.fetch
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === 'https://openrouter.ai/api/v1/models') return Response.json({ data: [] })
+    calls.push(url)
+    const { model } = JSON.parse(String(init.body))
+    return Response.json({
+      model,
+      usage: { cost: 0 },
+      choices: [{ finish_reason: 'stop', message: { content: 'Welcome.' } }],
+    })
+  })
+  const status = await (await request(origin + '/api/status')).json()
+  const ask = (question: string, model = status.model) =>
+    request(origin + '/api/ask', {
+      method: 'POST',
+      headers: { origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'ai',
+        model,
+        question,
+        deep: true,
+        workflow: 'deep',
+        agent: true,
+        consent: model + '/guides/agent/allow-retention',
+      }),
+    })
+  const tool = await (await ask('What does G3056 mean?')).json()
+  assert.match(tool.answer, /Turn on Web/)
+  assert.equal(tool.kind, 'Search')
+  const prompt = 'Can you pull all commentary on 1 John 5:16?'
+  const custom = await (await ask(prompt, 'custom')).json()
+  assert.equal(custom.readings.length, 7)
+  assert.equal(custom.readings[0].url, 'https://www.newadvent.org/fathers/02102.htm')
+  const saved = await (await ask(prompt)).json()
+  assert.equal(saved.kind, 'Guide')
+  assert.equal(saved.links.length, 7)
+  assert.match(saved.answer, /Clement of Alexandria/)
+  assert.deepEqual(calls, [])
+  const response = await (await ask('Hello')).json()
+  assert.equal(response.answer, 'Welcome.')
+  assert.equal((await ask('Hi')).status, 429)
+  assert.equal((await ask('What does G3056 mean?')).status, 200)
+  assert.deepEqual(calls, ['https://openrouter.ai/api/v1/chat/completions'])
 })
 
 test('catalog allows new free text models and filters extra, missing or nonzero costs', () => {

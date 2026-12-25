@@ -1,6 +1,7 @@
 import type { ReasoningMenu } from './reasoning.ts'
 import { useSyncExternalStore } from 'react'
 import { citedAnswer, copiedText } from './citations.ts'
+import { expectedScript, languageName, mismatchedScript } from './replyLanguage.ts'
 import { basePrompt, directPrompt, sourcePrompt, taskPrompt } from './prompt.ts'
 import { type Turn } from './library.ts'
 import { openRouterEndpoint, reasonerFor, reasoningOptions, type Reasoner } from './reasoners.ts'
@@ -114,7 +115,7 @@ export async function completeWithProvider(
     basePrompt,
     readings.length ? sourcePrompt : directPrompt,
     taskPrompt(turn.question, input.workflow),
-    input.replyLanguage ? 'Reply in language code ' + input.replyLanguage + '.' : '',
+    input.replyLanguage ? 'Reply in ' + (languageName(input.replyLanguage) ?? input.replyLanguage) + '.' : '',
     readings.length
       ? 'Use only the supplied readings as evidence. Return only JSON of the form {"paragraphs":[{"text":"Paraphrase","citations":[1]}]}. Each paragraph needs relevant source numbers. Return {"paragraphs":[]} for insufficient evidence. No Markdown or URLs.'
       : 'No sources are supplied. You may draft a ministry document or provide general background. Be explicit about uncertainty. No citations, quotations, or URLs. Return plain text.',
@@ -254,21 +255,26 @@ export async function completeWithProvider(
         },
       }
     }
+    const expected = input.replyLanguage ? expectedScript(turn.question, input.replyLanguage) : undefined
+    const languageError = 'Your provider answered in a different writing system. No automatic retry was sent.'
+    if (!readings.length && mismatchedScript(text, expected)) throw new Error(languageError)
     if (!readings.length)
       return {
         ...result,
         answer: 'Unverified draft from your provider. No supporting excerpts were available.\n\n' + text,
       }
+    let parsed
     try {
-      const parsed = citedAnswer(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''), readings)
+      parsed = citedAnswer(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''), readings)
       if (!parsed.sources.length || copiedText(parsed.answer, readings)) throw Error()
-      return {
-        ...result,
-        ...parsed,
-        links: parsed.sources.map((s) => readings.find((r) => r.source === s)?.url ?? null),
-      }
     } catch {
       throw new Error('I couldn’t verify the citations from your provider.')
+    }
+    if (mismatchedScript(parsed.answer, expected)) throw new Error(languageError)
+    return {
+      ...result,
+      ...parsed,
+      links: parsed.sources.map((s) => readings.find((r) => r.source === s)?.url ?? null),
     }
   } finally {
     signal.removeEventListener('abort', clear)

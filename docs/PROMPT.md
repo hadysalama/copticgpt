@@ -8,7 +8,7 @@ The source is the iCloud document `Desktop/Service/CopticGPT/KineesaGPT Master S
 
 [The shared prompt](../web/src/prompt.ts) is an adaptation for CopticGPT. It preserves the Christ-centered Orthodox scope, humility, natural spoken language, spiritual guidance and referral to the Father of Confession. The [CopticGPT skill](../skills/copticgpt/SKILL.md) clarifies two legacy instructions. The assistant is honest about being AI and avoids claims of human feelings. It never claims to have consulted a source that was unavailable. Web tools require reader permission. The document is a verified snapshot and edits in iCloud require review before they affect the app.
 
-The server and custom providers add language, source, citation and task rules. The offline model uses the same core with a short answer limit and any matching local note. Its smaller context has no network retrieval. Safety messages and library searches can be returned without model generation.
+The server and custom providers add language, source, citation and task rules. The offline model uses the same core and any matching local note. Its context is limited by the selected model and the available device memory. It has no network retrieval. Shared and custom requests leave output length to the provider. Safety messages and library searches can be returned without model generation.
 
 ## Installed plugin
 

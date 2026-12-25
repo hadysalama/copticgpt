@@ -10,7 +10,9 @@ import {
   type Stored,
 } from './offlineStore.ts'
 import { runLiteRT, validateLiteRT, clearLiteRT } from './litert.ts'
+import { checkLiteDevice, inspectLiteModel, liteFailure, LiteIssue } from './liteModel.ts'
 import { basePrompt } from './prompt.ts'
+import type { OfflineReading } from './offlineStudy.ts'
 import { useSyncExternalStore } from 'react'
 import { Wllama, type ChatCompletionMessage } from '@wllama/wllama'
 import runtimeUrl from '@wllama/wllama/esm/wasm/wllama.wasm?url'
@@ -237,18 +239,13 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
   const { signal } = download
   update('downloading', local ? 'Checking the selected file…' : 'Preparing the download…')
   try {
-    if (lite && local && (!choice.size || choice.size >= 2 ** 32))
-      throw new SetupError('Choose a LiteRT browser model under 4 GiB.')
-    if (
-      lite &&
-      (!navigator.gpu ||
-        !navigator.serviceWorker?.controller ||
-        !globalThis.caches ||
-        !(await navigator.gpu.requestAdapter().catch(() => null)))
-    )
-      throw new SetupError(
-        'LiteRT needs WebGPU and an active offline cache. Try a GGUF model on this device.',
-      )
+    if (lite) {
+      if (local) {
+        const review = await inspectLiteModel(choice, choice.name)
+        if (review.issue) throw new LiteIssue(review.issue)
+      }
+      await checkLiteDevice()
+    }
     const size = local ? choice.size : entry!.size
     const storage = await navigator.storage?.estimate?.().catch(() => undefined)
     if (storage?.quota && storage.usage != null && storage.quota - storage.usage < size)
@@ -275,7 +272,7 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
         if (error instanceof SetupError) throw error
         throw new SetupError(
           lite
-            ? 'This browser could not run the LiteRT model. Try a GGUF download.'
+            ? liteFailure(error)
             : 'This device could not load that model. Try a smaller file or another format.',
         )
       }
@@ -306,10 +303,12 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
         : 'Download canceled.'
       : error instanceof DOMException && error.name === 'QuotaExceededError'
         ? 'Free some device storage and try again.'
-        : error instanceof SetupError || error instanceof StorageFailure
+        : error instanceof SetupError || error instanceof LiteIssue || error instanceof StorageFailure
           ? error.message
           : local
-            ? 'Unable to load this GGUF. Check browser support, model format and available memory.'
+            ? lite
+              ? liteFailure(error)
+              : 'Unable to load this GGUF. Check browser support, model format and available memory.'
             : 'Could not download or verify the files. Check your connection and available space.'
     if (active) update('ready', message + ' Your previous model is still available.', 1)
     else update(signal.aborted ? 'missing' : 'error', message)
@@ -320,38 +319,62 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
 
 // A File from the system picker can be used directly. This avoids copying
 // multi-gigabyte weights into a small browser quota. The handle is tab-only.
-export async function useFromFiles(entry: CatalogEntry, file: File) {
-  if (checking || download || status.state === 'running' || entry.lite) return
+export async function useFromFiles(entry: CatalogEntry | undefined, file: File) {
+  if (checking || download || status.state === 'running') return
+  const lite = /\.litertlm$/i.test(file.name)
   download = new AbortController()
   const signal = download.signal
   update('downloading', 'Checking your model file…')
   try {
-    if (file.size !== entry.size) throw new SetupError('Choose the matching file for ' + entry.name + '.')
-    await validateFile(file)
-    const hash = sha256.create()
-    const step = 4 * 1024 * 1024
-    for (let offset = 0; offset < file.size; offset += step) {
-      signal.throwIfAborted()
-      hash.update(new Uint8Array(await file.slice(offset, offset + step).arrayBuffer()))
-      const fraction = Math.floor((100 * Math.min(file.size, offset + step)) / file.size) / 100
-      if (fraction !== status.progress) update('downloading', 'Checking your model file…', fraction)
+    if (lite) {
+      const review = await inspectLiteModel(file, file.name)
+      if (review.issue) throw new LiteIssue(review.issue)
+      await checkLiteDevice()
+    } else await validateFile(file)
+    if (entry) {
+      if (file.size !== entry.size || lite !== !!entry.lite)
+        throw new SetupError('Choose the matching file for ' + entry.name + '.')
+      const hash = sha256.create()
+      const step = 4 * 1024 * 1024
+      for (let offset = 0; offset < file.size; offset += step) {
+        signal.throwIfAborted()
+        hash.update(new Uint8Array(await file.slice(offset, offset + step).arrayBuffer()))
+        const fraction = Math.floor((100 * Math.min(file.size, offset + step)) / file.size) / 100
+        if (fraction !== status.progress) update('downloading', 'Checking your model file…', fraction)
+      }
+      if (bytesToHex(hash.digest()) !== entry.hash)
+        throw new SetupError('The file does not match this model. Download the original file and try again.')
     }
-    if (bytesToHex(hash.digest()) !== entry.hash)
-      throw new SetupError('The file does not match this model. Download the original file and try again.')
-    const runtime = await runtimeFor(signal)
-    const session = { model: file, runtime, version: runtimeUrl, hash: entry.hash }
+    const runtime = lite ? undefined : await runtimeFor(signal)
+    const session = {
+      model: file,
+      runtime,
+      lite,
+      imported: !entry,
+      version: runtimeUrl,
+      hash: entry?.hash ?? 'imported',
+    }
     update('downloading', 'Checking model compatibility on this device…', 1)
-    await withEngine(session, signal, async () => {})
+    if (lite) await validateLiteRT(file, signal)
+    else await withEngine(session, signal, async () => {})
     signal.throwIfAborted()
     temporary = session
-    active = { name: entry.name, size: entry.size, hash: entry.hash, session: true }
+    active = {
+      name: entry?.name ?? (lite ? 'Imported LiteRT' : 'Imported GGUF'),
+      size: file.size,
+      hash: session.hash,
+      lite,
+      session: true,
+    }
     update('ready', 'Ready for this session. Choose the file again after a reload.', 1)
   } catch (error) {
     const reason = signal.aborted
       ? 'File check canceled.'
       : error instanceof SetupError
         ? error.message
-        : 'Could not run this file. Try a smaller model.'
+        : lite
+          ? liteFailure(error)
+          : 'Could not run this file. Try a smaller model.'
     update(active ? 'ready' : 'error', reason)
   } finally {
     download = undefined
@@ -392,9 +415,11 @@ const arabicGuides: [RegExp, string][] = [
   [/قراءة الكتاب المقدس/, 'read'],
 ]
 
-function matchingOfflineGuide(question: string) {
+export function matchingOfflineGuide(question: string) {
   const best = findGuides(question)[0]
   if (!best) return
+  if (best.question.toLowerCase().replace(/[?!.]+$/, '') === question.toLowerCase().replace(/[?!.]+$/, ''))
+    return best
   if (/\d+\s*:\s*\d+/.test(question)) return best
   const terms = new Set(best.terms.split(' '))
   const words = new Set(question.toLowerCase().match(/[a-z]+|\d+/g) ?? [])
@@ -407,35 +432,45 @@ function matchingOfflineGuide(question: string) {
     return best
 }
 
-function messagesFor(question: string, history: Turn[], qwen: boolean) {
+function messagesFor(question: string, history: Turn[], qwen: boolean, reading?: OfflineReading) {
   const normalized = question.replace(/[\u064b-\u065f]/g, '').replace(/[أإآ]/g, 'ا')
   const id = arabicGuides.find(([pattern]) => pattern.test(normalized))?.[1]
-  const guide = id ? guides.find((g) => g.id === id) : matchingOfflineGuide(question)
+  const guide = reading
+    ? { source: reading.label, answer: reading.text, href: undefined }
+    : id
+      ? guides.find((g) => g.id === id)
+      : matchingOfflineGuide(question)
   const clean = (text: string) => text.replace(/[<>]/g, '')
+  const excerpt = reading ? clean(reading.text) : guide?.answer.slice(0, 500)
   const messages: ChatCompletionMessage[] = [
     {
       role: 'system',
       content:
         basePrompt +
         ' You are offline and have no access to web or databases. Answer in the language of the question. If unsure, say so. Never invent quotations or references. Give only the final answer.' +
-        (guide && qwen ? '\nUse this study note: ' + guide.answer.slice(0, 500) : '') +
+        (guide && qwen && !reading ? '\nUse this study note: ' + excerpt : '') +
         (/[\u0621-\u064a]/.test(normalized) && !/[a-z]/i.test(question) ? '\nأجب بالعربية فقط.' : ''),
     },
   ]
   const last = history.at(-1)
-  if (last?.kind === 'Offline' && question.length < 300) {
+  if (!reading && last?.kind === 'Offline' && question.length < 300) {
     messages.push(
       { role: 'user', content: clean(last.question.slice(0, 120)) },
       { role: 'assistant', content: clean(last.answer.slice(0, 200)) },
     )
   }
   const context =
-    guide && !qwen ? 'Passage: ' + guide.answer.slice(0, 500) + '\nAnswer from this passage. Question: ' : ''
+    guide && (!qwen || reading) ? 'Passage: ' + excerpt + '\nAnswer from this passage. Question: ' : ''
   messages.push({ role: 'user', content: context + clean(question) + (qwen ? ' /no_think' : '') })
   return { messages, guide }
 }
 
-export async function runOffline(question: string, history: Turn[], signal: AbortSignal): Promise<Turn> {
+export async function runOffline(
+  question: string,
+  history: Turn[],
+  signal: AbortSignal,
+  reading?: OfflineReading,
+): Promise<Turn> {
   signal.throwIfAborted()
   if (status.state !== 'ready') throw new Error(status.message || 'Download the offline model first.')
   if (question.length > 650) throw new Error('Shorten your offline question to 650 characters or less.')
@@ -446,7 +481,7 @@ export async function runOffline(question: string, history: Turn[], signal: Abor
     const chosen = active
     if (!stored || !chosen) throw Error()
     const data = await restoreModel(stored, signal)
-    const { messages, guide } = messagesFor(question, history, chosen.name.startsWith('Qwen'))
+    const { messages, guide } = messagesFor(question, history, chosen.name.startsWith('Qwen'), reading)
     if (data.lite) {
       update('running', 'Answering with LiteRT on this device…')
       const answer = await runLiteRT(
@@ -492,8 +527,9 @@ export async function runOffline(question: string, history: Turn[], signal: Abor
         sources: guide ? [guide.source] : [],
       }
     })
-  } catch {
+  } catch (error) {
     signal.throwIfAborted()
+    if (active?.lite) throw new Error(liteFailure(error))
     throw new Error(
       active
         ? 'The offline model could not answer. Try a shorter question or open a study guide.'

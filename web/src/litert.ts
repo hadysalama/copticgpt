@@ -1,5 +1,7 @@
 // Optional local WebGPU backend. Only installation may fetch the runtime.
 // Models enter as local Blobs. No URLs, API keys, tools or remote fallbacks.
+import { checkLiteDevice, LiteIssue } from './liteModel.ts'
+
 const cacheName = 'coptic-litert-0.21.0'
 const path = '/runtime/litert-0.21.0/litertlm_wasm_compat_asyncify_internal'
 const assets = [
@@ -9,24 +11,25 @@ const assets = [
 
 async function engineFor(model: Blob, signal: AbortSignal, install = false) {
   signal.throwIfAborted()
-  if (!navigator.gpu || !navigator.serviceWorker?.controller || !globalThis.caches)
-    throw new Error('LiteRT needs WebGPU and an installed offline cache. Try a compatible browser or GGUF.')
-  if (install && !(await navigator.gpu.requestAdapter())) throw new Error('No supported WebGPU adapter.')
+  await checkLiteDevice()
   const cache = await caches.open(cacheName)
   for (const { ext, sha } of assets) {
     const url = path + ext
     if (await cache.match(url)) continue
-    if (!install) throw new Error('The LiteRT runtime was removed. Reimport the model while online.')
+    if (!install) throw new LiteIssue('The LiteRT runtime was removed. Reimport the model while online.')
     const response = await fetch(url + '?install=1', {
       credentials: 'omit',
       redirect: 'error',
       cache: 'no-store',
       signal,
-    })
-    if (!response.ok) throw Error('Cannot install the LiteRT runtime.')
+    }).catch(() => undefined)
+    signal.throwIfAborted()
+    if (!response?.ok) throw new LiteIssue('Connect to the internet once to install the LiteRT runtime.')
     const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer()))
     if (Array.from(sum, (b) => b.toString(16).padStart(2, '0')).join('') !== sha)
-      throw Error('LiteRT integrity check failed.')
+      throw new LiteIssue(
+        'The LiteRT runtime did not pass its integrity check. Update the app and try again.',
+      )
     signal.throwIfAborted()
     await cache.put(url, response)
   }
@@ -34,7 +37,7 @@ async function engineFor(model: Blob, signal: AbortSignal, install = false) {
   const { Engine, getGlobalLiteRtLmPromise, loadLiteRtLm } = await import('@litert-lm/core')
   await (getGlobalLiteRtLmPromise() ?? loadLiteRtLm(new URL(path + '.js', location.origin).href))
   signal.throwIfAborted()
-  return Engine.create({ model, maxNumTokens: 2048 })
+  return Engine.create({ model, maxNumTokens: 2048, signal })
 }
 
 export async function validateLiteRT(model: Blob, signal: AbortSignal) {

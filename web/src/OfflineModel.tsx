@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, Trash2, FileUp } from 'lucide-react'
 import { cancelDownload, installOffline, removeOffline, useOffline, useFromFiles } from './offline.ts'
 import { modelSize, offlineCatalog, modelGroups, offlineFamilies } from './offlineCatalog.ts'
+import { inspectLiteModel, type LiteReview } from './liteModel.ts'
 import './offline.css'
 
 export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?: () => void } = {}) {
@@ -22,6 +23,25 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
   const { state, message, progress, active } = useOffline()
   const [choice, setChoice] = useState(initial ?? active?.hash ?? offlineCatalog[0].hash)
   const [file, setFile] = useState<File>()
+  const [review, setReview] = useState<LiteReview>()
+  const liteFile = file && /\.litertlm$/i.test(file.name)
+  useEffect(() => {
+    if (!file || !liteFile) return
+    let live = true
+    inspectLiteModel(file, file.name)
+      .then((result) => {
+        if (live) setReview(result)
+      })
+      .catch(() => {
+        if (live)
+          setReview({
+            issue: 'The file could not be opened. Download it to Files first, then select it again.',
+          })
+      })
+    return () => {
+      live = false
+    }
+  }, [file, liteFile])
   const selected = offlineCatalog.find((model) => model.hash === choice)
   const downloading = state === 'downloading'
   const blocked = downloading || state === 'running' || message === 'Checking device storage…'
@@ -29,11 +49,21 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
   const e2b = offlineCatalog.find((m) => m.family?.id === 'gemma-4-e2b' && m.file.endsWith('-Q3_K_S.gguf'))
   const choose = (hash: string) => {
     setFile(undefined)
+    setReview(undefined)
     setChoice(hash)
   }
-  const lite = selected?.lite
+  const lite = selected?.lite || liteFile
   const unsupported = lite && !navigator.gpu
-  const limited = selected && room != null && room < selected.size
+  const size = selected?.size ?? file?.size
+  const limited = size != null && room != null && room < size
+  const reviewing = !!liteFile && !review
+  const issue =
+    review?.issue ??
+    (liteFile && unsupported && !reviewing
+      ? 'This browser has no WebGPU support. Choose a GGUF model instead.'
+      : undefined)
+  const alternative =
+    review?.family && offlineCatalog.find((m) => m.file === 'gemma-4-' + review.family + '-it-gpu.litertlm')
   return (
     <section className="offlineModel" aria-label="Offline model">
       <div className="offlineHeading">
@@ -109,13 +139,11 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
           </p>
           {limited && (
             <p role="alert">
-              This browser reports {modelSize(room!)} available.{' '}
-              {lite
-                ? 'Choose a smaller file.'
-                : 'Save the model to Files, then open it below without making a second copy.'}
+              This browser reports {modelSize(room!)} available. Save the model to Files, then open it below
+              without making a second copy.
             </p>
           )}
-          {selected.family && !lite && !downloading && active?.hash !== selected.hash && (
+          {selected.family && !unsupported && !downloading && active?.hash !== selected.hash && (
             <div className="sessionModel">
               <a
                 href={
@@ -146,14 +174,17 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
                 ref={sessionFile}
                 type="file"
                 aria-label="Model for this session"
-                accept=".gguf"
+                accept={lite ? '.litertlm' : '.gguf'}
                 onChange={(e) => {
                   const candidate = e.currentTarget.files?.[0]
                   e.currentTarget.value = ''
                   if (candidate) void useFromFiles(selected, candidate)
                 }}
               />
-              <p>Use the matching GGUF for this session. Reopen it after reloading the app.</p>
+              <p>
+                Use the matching {lite ? 'LiteRT' : 'GGUF'} file for this session. Reopen it after reloading
+                the app.
+              </p>
             </div>
           )}
           {unsupported ? (
@@ -182,15 +213,59 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
             need WebGPU and a separate 38 MB runtime download. Files must be under 4 GiB. Larger models may
             exceed device memory.
           </p>
-          <p>Check the publisher, license and checksum. Your file stays on this device.</p>
+          <p>
+            For Gemma 4 from Google AI Edge Gallery, choose the separate <strong>-gpu.litertlm</strong> or{' '}
+            <strong>-web.litertlm</strong> build. Your file stays on this device.
+          </p>
           <input
             type="file"
             accept=".gguf,.litertlm"
             aria-label="Local model file"
             disabled={blocked}
-            onChange={(event) => setFile(event.target.files?.[0])}
+            onChange={(event) => {
+              setReview(undefined)
+              setFile(event.target.files?.[0])
+            }}
           />
           {file && <span>Selected · {modelSize(file.size)}</span>}
+          {reviewing && <p role="status">Checking the file format…</p>}
+          {issue ? (
+            <div className="modelInfo">
+              <p role="alert">{issue}</p>
+              {alternative && !unsupported && (
+                <button type="button" className="modelShortcut" onClick={() => choose(alternative.hash)}>
+                  View {alternative.name} · {modelSize(alternative.size)}
+                </button>
+              )}
+              {e2b && (
+                <button type="button" className="modelShortcut" onClick={() => choose(e2b.hash)}>
+                  View Gemma 4 E2B-IT GGUF · {modelSize(e2b.size)}
+                </button>
+              )}
+              <button type="button" className="modelShortcut" onClick={() => choose(offlineCatalog[0].hash)}>
+                View {offlineCatalog[0].name} · {modelSize(offlineCatalog[0].size)}
+              </button>
+            </div>
+          ) : (
+            file &&
+            !reviewing &&
+            !downloading && (
+              <div className="sessionModel">
+                <button
+                  type="button"
+                  className="offlineAction"
+                  disabled={blocked}
+                  onClick={() => void useFromFiles(undefined, file)}
+                >
+                  Use for this session
+                </button>
+                <p>
+                  {limited && 'The browser has too little storage for a second copy. '}Reopen the file after a
+                  reload. Import to keep a copy in the app.
+                </p>
+              </div>
+            )
+          )}
         </>
       )}
       <p>
@@ -218,7 +293,7 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
             <button
               type="button"
               className="primary"
-              disabled={blocked || !!unsupported || !!limited || (!selected && !file)}
+              disabled={blocked || reviewing || !!issue || !!unsupported || !!limited || (!selected && !file)}
               onClick={() => {
                 const target = selected?.hash ?? file
                 if (target) void installOffline(target)
@@ -234,8 +309,7 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
               type="button"
               disabled={blocked}
               onClick={() => {
-                setFile(undefined)
-                setChoice(offlineCatalog[0].hash)
+                choose(offlineCatalog[0].hash)
                 void removeOffline()
               }}
             >

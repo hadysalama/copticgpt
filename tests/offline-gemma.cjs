@@ -1,5 +1,5 @@
 // Optional integration test. GGUF_FIXTURE must point to the unmodified Q3_K_S
-// from the Gemma 4 E2B-IT card. The model stays on this computer.
+// from the Gemma 4 E2B-IT card, or QAT UD-Q2_K_XL for --e4b.
 const { chromium, webkit, devices } = require('playwright')
 const { resolve } = require('node:path')
 const { once } = require('node:events')
@@ -10,8 +10,13 @@ const { statSync } = require('node:fs')
 const file = process.env.GGUF_FIXTURE
 const session = process.argv.includes('--session')
 const wk = process.argv.includes('--webkit')
-const entry = offlineCatalog.find((m) => m.family?.id === 'gemma-4-e2b' && m.file.endsWith('-Q3_K_S.gguf'))
-assert(file && statSync(file).size === entry.size, 'Set GGUF_FIXTURE to the pinned Gemma 4 E2B-IT Q3_K_S')
+const e4b = process.argv.includes('--e4b')
+const entry = offlineCatalog.find((m) =>
+  e4b
+    ? m.family?.id === 'gemma-4-e4b' && m.file.endsWith('-UD-Q2_K_XL.gguf')
+    : m.family?.id === 'gemma-4-e2b' && m.file.endsWith('-Q3_K_S.gguf'),
+)
+assert(file && statSync(file).size === entry.size, 'Set GGUF_FIXTURE to ' + entry.file)
 async function main() {
   const browser = await (wk ? webkit : chromium).launchPersistentContext('', {
     ...devices['iPhone 15 Pro Max'],
@@ -52,7 +57,8 @@ async function main() {
       'storage',
       await page.evaluate(async () => navigator.storage?.estimate?.().catch(() => null)),
     )
-    await button('Explore Gemma 4 E2B-IT · 2.45 GB').click()
+    if (e4b) await page.getByLabel('On-device model').selectOption(entry.hash)
+    else await button('Explore Gemma 4 E2B-IT · 2.45 GB').click()
     assert.equal(await page.getByLabel('On-device model').inputValue(), entry.hash)
     if (session) {
       const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Use from Files').click()])
@@ -110,10 +116,10 @@ async function main() {
     await button('Settings').click()
     if (session) {
       await button('Close file').click()
-      await button('Download model').waitFor()
+      await page.locator('dialog').getByRole('button', { name: 'Download model', exact: true }).waitFor()
     } else {
       await button('Remove model').click()
-      await page.getByText('Offline model removed.').waitFor()
+      await page.locator('dialog').getByText('Offline model removed.').waitFor()
     }
   } finally {
     clearInterval(timer)

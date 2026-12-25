@@ -1,12 +1,14 @@
 import assets from './voiceAssets.json' with { type: 'json' }
+import { bundledRuntime } from './modelAssets.ts'
 
 export const voiceRoot = '/runtime/voice-v1/'
 export const voiceCache = 'coptic-voice-v1'
 export type Pack = 'reading' | 'dictation' | 'piper'
 export type Lang = 'auto' | 'en' | 'ar'
 export type Part = (typeof assets)[number]
+export const voiceFiles = assets.filter((a) => !bundledRuntime || !/\.(?:m?js|wasm)$/.test(a.path))
 export const packFiles = (pack: Pack) =>
-  assets.filter(
+  voiceFiles.filter(
     (a) => a.pack === pack || a.pack === 'runtime' || (pack !== 'dictation' && a.pack === 'phonemizer'),
   )
 export const downloadSize = (pack: Pack, shared: boolean, phonemizer = false) =>

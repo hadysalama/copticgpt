@@ -1,26 +1,17 @@
-import { voiceRoot, type SpeechInput, type SpeechOutput } from './voiceCore.ts'
+import { voiceCache, voiceFiles, voiceRoot, type SpeechInput, type SpeechOutput } from './voiceCore.ts'
+import { bundledRuntime } from './modelAssets.ts'
+import { localModelWorker } from './modelWorker.ts'
 
-// Only read installed assets. The service worker validates the executable
-// files before serving them. Neither user text nor audio becomes a URL.
-const base = new URL(voiceRoot, self.location.origin).href
-const nativeFetch = self.fetch.bind(self)
-self.fetch = (input, options) => {
-  const request = new Request(
-    new URL(input instanceof Request ? input.url : String(input), self.location.href),
-    options,
-  )
-  if (!request.url.startsWith(base) || request.method !== 'GET' || new URL(request.url).search)
-    return Promise.reject(Error('Unavailable voice asset'))
-  return nativeFetch(request, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' })
-}
+const { base, runtime, wasmPaths } = localModelWorker(voiceCache, voiceRoot, voiceFiles)
+
 async function transformers() {
-  const src = base + 'transformers.min.js'
+  const src = runtime + 'transformers.min.js'
   const tr = await import(/* @vite-ignore */ src)
   tr.env.allowRemoteModels = false
   tr.env.allowLocalModels = true
   tr.env.useBrowserCache = false
   tr.env.localModelPath = voiceRoot
-  tr.env.backends.onnx.wasm.wasmPaths = base
+  tr.env.backends.onnx.wasm.wasmPaths = wasmPaths
   tr.env.backends.onnx.wasm.numThreads = 1
   tr.env.backends.onnx.wasm.proxy = false
   return tr
@@ -33,7 +24,7 @@ async function initWhisper() {
 async function initKokoro() {
   const tr = await transformers()
   const modelId = 'Kokoro-82M-v1.0-ONNX'
-  const source = base + 'phonemizer.js'
+  const source = runtime + 'phonemizer.js'
   const [model, tokenizer, style, { phonemize }] = await Promise.all([
     tr.StyleTextToSpeech2Model.from_pretrained(modelId, options),
     tr.AutoTokenizer.from_pretrained(modelId, options),
@@ -45,15 +36,15 @@ async function initKokoro() {
   return { model, tokenizer, style, phonemize, Tensor: tr.Tensor }
 }
 async function initPiper() {
-  const src = base + 'ort.min.mjs'
-  const source = base + 'phonemizer.js'
+  const src = runtime + (bundledRuntime ? 'ort.min.js' : 'ort.min.mjs')
+  const source = runtime + 'phonemizer.js'
   const [ort, { phonemize }, config] = await Promise.all([
     import(/* @vite-ignore */ src),
     import(/* @vite-ignore */ source),
     fetch(base + 'kathleen.json').then((response) => response.json()),
   ])
   ort.env.wasm.numThreads = 1
-  ort.env.wasm.wasmPaths = base
+  ort.env.wasm.wasmPaths = wasmPaths
   const model = await ort.InferenceSession.create(base + 'kathleen.onnx', {
     executionProviders: ['wasm'],
     graphOptimizationLevel: 'basic',

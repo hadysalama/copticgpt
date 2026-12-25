@@ -1,5 +1,6 @@
 import { gemmaCatalog, type GemmaModel } from './gemmaCatalog.ts'
 import { pocketCatalog } from './pocketCatalog.ts'
+import { bundledRuntime } from './modelAssets.ts'
 
 export type CatalogEntry = {
   name: string
@@ -61,7 +62,14 @@ export const modelGroups = [
     .map((family) => ({
       name: family.name,
       models: family.variants
-        .filter((v) => v.target !== 'native' && !v.gated && !v.vision && v.size < 2 ** 32)
+        .filter(
+          (v) =>
+            v.target !== 'native' &&
+            !(bundledRuntime && v.format === 'litertlm') &&
+            !v.gated &&
+            !v.vision &&
+            v.size < 2 ** 32,
+        )
         .map((variant): CatalogEntry => ({
           family,
           name: variant.name.startsWith(family.name)

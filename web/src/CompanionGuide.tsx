@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Check, Copy, Download, ExternalLink } from 'lucide-react'
 import { chatInstructions, companions, installClaudeCode, skillArchive, type Companion } from './companion.ts'
+import { native } from './client.ts'
+import { saveMobileFile } from './mobileFiles.ts'
 import './companion.css'
 
 function CopyButton({
@@ -68,7 +70,13 @@ function DownloadSkill({ skill }: { skill: Companion }) {
   async function download() {
     setStatus('busy')
     try {
-      const url = URL.createObjectURL(await skillArchive(skill.id))
+      const data = await skillArchive(skill.id)
+      if (native) {
+        await saveMobileFile(skill.id + '.zip', data)
+        setStatus('ready')
+        return
+      }
+      const url = URL.createObjectURL(data)
       const link = document.createElement('a')
       link.href = url
       link.download = skill.id + '.zip'

@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, Trash2, FileUp } from 'lucide-react'
-import { cancelDownload, installOffline, removeOffline, useOffline, useFromFiles } from './offline.ts'
+import { hasNativeEngine } from './mobileModel.ts'
+import {
+  selectNativeModel,
+  selectSavedModel,
+  cancelDownload,
+  installOffline,
+  removeOffline,
+  useOffline,
+  useFromFiles,
+} from './offline.ts'
 import { modelSize, offlineCatalog, modelGroups, offlineFamilies } from './offlineCatalog.ts'
 import { inspectLiteModel, type LiteReview } from './liteModel.ts'
 import './offline.css'
@@ -20,8 +29,11 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
       live = false
     }
   }, [])
-  const { state, message, progress, active } = useOffline()
-  const [choice, setChoice] = useState(initial ?? active?.hash ?? offlineCatalog[0].hash)
+  const { state, message, progress, active, device, saved } = useOffline()
+  const [choice, setChoice] = useState(
+    initial ?? active?.hash ?? (hasNativeEngine ? 'device-litert' : offlineCatalog[0].hash),
+  )
+  const localLite = hasNativeEngine && choice === 'device-litert'
   const [file, setFile] = useState<File>()
   const [review, setReview] = useState<LiteReview>()
   const liteFile = file && /\.litertlm$/i.test(file.name)
@@ -84,6 +96,7 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
       <label>
         On-device model
         <select value={choice} disabled={blocked} onChange={(event) => choose(event.target.value)}>
+          {hasNativeEngine && <option value="device-litert">Google AI Edge Gallery · LiteRT</option>}
           {modelGroups.map((group) => (
             <optgroup key={group.name} label={group.name}>
               {group.models.map((model) => (
@@ -93,7 +106,9 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
               ))}
             </optgroup>
           ))}
-          <option value="imported">Import a GGUF or LiteRT model</option>
+          <option value="imported">
+            {hasNativeEngine ? 'Import a GGUF model' : 'Import a GGUF or LiteRT model'}
+          </option>
         </select>
       </label>
       {e2b && selected && !gemma && !active && !downloading && (
@@ -101,7 +116,61 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
           Explore Gemma 4 E2B-IT · {modelSize(e2b.size)}
         </button>
       )}
-      {selected ? (
+      {localLite ? (
+        <div className="modelInfo">
+          <strong>Import a Google AI Edge model</strong>
+          <p>
+            Select a trusted .litertlm file in Files. The app stores a private copy and checks it on this
+            device. Allow room for both copies.
+          </p>
+          <p>
+            Try Qwen3 for a small download or Gemma 4 E2B for more complex questions. E4B needs more free
+            memory and may be too large for this phone.
+          </p>
+          <details className="modelReferences">
+            <summary>Get a LiteRT model</summary>
+            <p>Open a file page on Hugging Face, download the model, then select the saved file here.</p>
+            <a
+              href="https://huggingface.co/litert-community/Qwen3-0.6B/blob/8d42ab5f1db14cad987fac57aeb17d070f9e180d/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Qwen3 0.6B · 344 MB
+            </a>
+            {offlineFamilies
+              .filter((m) => ['gemma-4-e2b', 'gemma-4-e4b'].includes(m.id))
+              .map((m) => {
+                const file = m.references?.find((v) => v.target === 'native' && v.format === 'litertlm')
+                return (
+                  file && (
+                    <a key={file.hash} href={file.source} target="_blank" rel="noopener noreferrer">
+                      {m.name}-IT · {modelSize(file.size)}
+                    </a>
+                  )
+                )
+              })}
+          </details>
+          {device && !active?.device && (
+            <button
+              className="offlineAction"
+              type="button"
+              disabled={blocked}
+              onClick={() => void selectNativeModel()}
+            >
+              Use {device.name} · {modelSize(device.size)}
+            </button>
+          )}
+          <button
+            type="button"
+            className="primary"
+            disabled={blocked}
+            onClick={() => void selectNativeModel(true)}
+          >
+            <FileUp size={17} />
+            {device ? 'Replace LiteRT model' : 'Choose .litertlm from Files'}
+          </button>
+        </div>
+      ) : selected ? (
         <>
           {selected.family && (
             <div className="modelInfo">
@@ -201,31 +270,45 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
         </>
       ) : (
         <>
-          <p>
-            Choose a trusted, single-file GGUF chat model with an embedded template, such as a compatible
-            PocketPal download. Experimental{' '}
-            <a
-              href="https://huggingface.co/collections/litert-community/web-llm-models"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              LiteRT browser models
-            </a>{' '}
-            need WebGPU and a separate 38 MB runtime download. Files must be under 4 GiB. Larger models may
-            exceed device memory.
-          </p>
-          <p>
-            For Gemma 4 from Google AI Edge Gallery, choose the separate <strong>-gpu.litertlm</strong> or{' '}
-            <strong>-web.litertlm</strong> build. Your file stays on this device.
-          </p>
+          {hasNativeEngine ? (
+            <p>
+              Choose a trusted single-file GGUF chat model under 4 GiB. For .litertlm files, choose Google AI
+              Edge Gallery above.
+            </p>
+          ) : (
+            <>
+              <p>
+                Choose a trusted, single-file GGUF chat model with an embedded template, such as a compatible
+                PocketPal download. Experimental{' '}
+                <a
+                  href="https://huggingface.co/collections/litert-community/web-llm-models"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  LiteRT browser models
+                </a>{' '}
+                need WebGPU and a separate 38 MB runtime download. Files must be under 4 GiB. Larger models
+                may exceed device memory.
+              </p>
+              <p>
+                For Gemma 4 from Google AI Edge Gallery, choose the separate <strong>-gpu.litertlm</strong> or{' '}
+                <strong>-web.litertlm</strong> build. Your file stays on this device.
+              </p>
+            </>
+          )}
           <input
             type="file"
-            accept=".gguf,.litertlm"
+            accept={hasNativeEngine ? '.gguf' : '.gguf,.litertlm'}
             aria-label="Local model file"
             disabled={blocked}
             onChange={(event) => {
               setReview(undefined)
-              setFile(event.target.files?.[0])
+              const selectedFile = event.target.files?.[0]
+              if (hasNativeEngine && selectedFile && /\.litertlm$/i.test(selectedFile.name)) {
+                choose('device-litert')
+                return
+              }
+              setFile(selectedFile)
             }}
           />
           {file && <span>Selected · {modelSize(file.size)}</span>}
@@ -278,7 +361,20 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
         Local models can make mistakes. They can use matching study guides and have no access to the full
         online library.
       </p>
-      {active && (!selected || active.hash !== choice) && (
+      {hasNativeEngine && active?.device && saved && (
+        <button
+          type="button"
+          className="offlineAction"
+          disabled={blocked}
+          onClick={() => {
+            choose(saved.hash)
+            void selectSavedModel()
+          }}
+        >
+          Use {saved.name} · {modelSize(saved.size)}
+        </button>
+      )}
+      {active && !active.device && !localLite && (!selected || active.hash !== choice) && (
         <p>Installing replaces the current model after setup succeeds.</p>
       )}
       <div role="status">{message}</div>
@@ -295,7 +391,7 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
         </>
       ) : (
         <>
-          {(!selected || active?.hash !== choice) && (
+          {!localLite && (!selected || active?.hash !== choice) && (
             <button
               type="button"
               className="primary"
@@ -320,7 +416,7 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
               }}
             >
               <Trash2 size={16} />
-              {active.session ? 'Close file' : 'Remove model'}
+              {active.session ? 'Close file' : hasNativeEngine ? 'Remove ' + active.name : 'Remove model'}
             </button>
           )}
         </>
@@ -328,8 +424,8 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
       <details className="modelReferences">
         <summary>More models and device requirements</summary>
         <p>
-          The full Gemma 4 family and other large models need different amounts of memory. These files are for
-          use with compatible apps outside this browser.
+          The full Gemma 4 family and other large models need different amounts of memory. Check the
+          requirements on each model card before you download.
         </p>
         {offlineFamilies
           .filter((m) => m.references?.length)

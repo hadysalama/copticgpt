@@ -1,3 +1,4 @@
+import { canUseRuntime, clearModelPack, hasModelPack, openModelPack, supportsSIMD } from './modelAssets.ts'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { semanticCache, semanticRoot, semanticFiles, semanticBytes, dimensions } from './semanticCore.ts'
@@ -26,18 +27,11 @@ export function watchSemantic(listener: () => void) {
   }
 }
 
-async function present(cache: Cache, asset: ModelFile) {
-  const res = await cache.match(semanticRoot + asset.path)
-  return (
-    res?.headers.get('X-Coptic-Hash') === asset.hash &&
-    Number(res.headers.get('Content-Length')) === asset.size
-  )
-}
 async function storedBytes() {
-  if (!globalThis.caches || !(await caches.has(semanticCache))) return 0
-  const cache = await caches.open(semanticCache)
+  if (!(await hasModelPack(semanticCache))) return 0
+  const cache = await openModelPack(semanticCache, semanticRoot)
   const sizes = await Promise.all(
-    semanticFiles.map(async (asset) => ((await present(cache, asset)) ? asset.size : 0)),
+    semanticFiles.map(async (asset) => ((await cache.has(asset)) ? asset.size : 0)),
   )
   return sizes.reduce((a, b) => a + b, 0)
 }
@@ -55,7 +49,7 @@ export async function semanticReady(): Promise<boolean> {
 
 class SetupError extends Error {}
 async function downloadFile(
-  cache: Cache,
+  cache: Awaited<ReturnType<typeof openModelPack>>,
   asset: ModelFile,
   signal: AbortSignal,
   progress: (n: number) => void,
@@ -97,16 +91,7 @@ async function downloadFile(
     signal.throwIfAborted()
     if (read !== asset.size || bytesToHex(digest.digest()) !== asset.hash)
       throw new SetupError('A search file failed verification. Try again later.')
-    await cache.put(
-      semanticRoot + asset.path,
-      new Response(new Blob(chunks), {
-        headers: {
-          'Content-Length': String(asset.size),
-          'Content-Type': asset.path.endsWith('.json') ? 'application/json' : 'application/octet-stream',
-          'X-Coptic-Hash': asset.hash,
-        },
-      }),
-    )
+    await cache.save(asset, new Blob(chunks), signal)
   } finally {
     clearTimeout(timer)
     request.abort()
@@ -124,9 +109,12 @@ export async function installSemantic() {
   update({ mode: 'downloading', progress: 0, ready: false, notice: 'Checking storage…' })
   let notice = 'Download interrupted. Reconnect and retry to reuse verified files.'
   try {
-    if (!globalThis.caches || !navigator.serviceWorker?.controller)
-      throw new SetupError('Reopen the app online to finish offline setup first.')
-    const cache = await caches.open(semanticCache)
+    if (!supportsSIMD())
+      throw new SetupError(
+        'Update your system or browser to use search by meaning. Keyword search is still available.',
+      )
+    if (!canUseRuntime()) throw new SetupError('Reopen the app online to finish offline setup first.')
+    const cache = await openModelPack(semanticCache, semanticRoot)
     let saved = await storedBytes()
     const storage = await navigator.storage?.estimate?.().catch(() => undefined)
     if (storage?.quota && storage.usage != null && storage.quota - storage.usage < semanticBytes - saved)
@@ -134,7 +122,7 @@ export async function installSemantic() {
     update({ notice: 'Downloading and checking model files…', progress: saved / semanticBytes })
     for (const file of semanticFiles) {
       signal.throwIfAborted()
-      if (await present(cache, file)) continue
+      if (await cache.has(file)) continue
       await downloadFile(cache, file, signal, (n) => update({ progress: (saved + n) / semanticBytes }))
       saved += file.size
       update({ progress: saved / semanticBytes })
@@ -212,8 +200,7 @@ async function runNext() {
   try {
     const ready = await semanticReady()
     if (job !== current) return
-    if (!ready || !navigator.serviceWorker?.controller)
-      return finish(job, new Error('Download the offline search model first.'))
+    if (!ready || !canUseRuntime()) return finish(job, new Error('Download the offline search model first.'))
     clearTimeout(idle)
     worker ??= new Worker(new URL('./semanticEngine.worker.ts', import.meta.url), {
       type: 'module',
@@ -274,7 +261,7 @@ export async function removeSemantic() {
   update({ mode: 'removing', ready: false, notice: 'Removing the search model…' })
   releaseSemantic()
   try {
-    await caches.delete(semanticCache)
+    await clearModelPack(semanticCache)
     update({ mode: 'idle', saved: 0, notice: 'Search model removed. Your imported library is unchanged.' })
   } catch {
     const saved = await storedBytes().catch(() => 0)

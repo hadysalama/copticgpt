@@ -1,4 +1,5 @@
 import { modernSelection } from './commentary.ts'
+import { bundledRuntime } from './modelAssets.ts'
 
 // The CCEL references may occur in a footnote. A page citation alone does
 // not imply that the writer expounded the verse or endorsed a particular view.
@@ -30,7 +31,10 @@ function bookKey(name: string) {
 }
 
 async function load(): Promise<Finder> {
-  const response = await fetch('/bible/fathers.json.gz', { mode: 'same-origin', redirect: 'error' })
+  const response = await fetch(bundledRuntime ? '/bible/fathers.json' : '/bible/fathers.json.gz', {
+    mode: 'same-origin',
+    redirect: 'error',
+  })
   if (!response.ok) throw Error('Could not open the offline patristic references.')
   const bytes = new Uint8Array(await response.arrayBuffer())
   // fetch may have already decoded the file on hosts using Content-Encoding.

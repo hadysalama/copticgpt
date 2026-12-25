@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { BookAction, BookAnswer } from './privateBooks.worker.ts'
 import type { LibraryInfo, Match } from './libraryIndex.ts'
 import type { Turn } from './library.ts'
+import { openedLibrary, type LibraryOffer } from './mobileFiles.ts'
 import { offlineCommentaries } from './offlineFathers.ts'
 import { bibleLanguage, findReference } from './offlineStudy.ts'
 import { semanticReady, encodeQuestion, releaseSemantic } from './semantic.ts'
@@ -26,7 +27,7 @@ const update = (change: Partial<LibraryState>) => {
   subscribers.forEach((f) => f())
 }
 
-function action(data: BookAction, signal?: AbortSignal): Promise<BookAnswer> {
+function action(data: BookAction, signal?: AbortSignal, start = 0): Promise<BookAnswer> {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./privateBooks.worker.ts', import.meta.url), { type: 'module' })
@@ -43,7 +44,7 @@ function action(data: BookAction, signal?: AbortSignal): Promise<BookAnswer> {
     }
     worker.onmessage = ({ data }: MessageEvent<BookAnswer>) => {
       if (data.progress != null) {
-        update({ progress: data.progress })
+        update({ progress: start + data.progress * (1 - start) })
         return
       }
       cleanup()
@@ -83,12 +84,17 @@ export function usePrivateBooks() {
   }, [])
   return state
 }
-export async function importBooks(file: File) {
+export async function importBooks(input: File | LibraryOffer) {
   if (snapshot.state !== 'idle') return
   importer = new AbortController()
   update({ state: 'installing', progress: 0, message: undefined })
   try {
-    const { info } = await action({ op: 'install', file }, importer.signal)
+    const start = input instanceof File ? 0 : 0.2
+    const file =
+      input instanceof File
+        ? input
+        : await openedLibrary(input, importer.signal, (loaded) => update({ progress: start * loaded }))
+    const { info } = await action({ op: 'install', file }, importer.signal, start)
     update({ info, message: 'Your books are ready offline.' })
   } catch (e) {
     update({

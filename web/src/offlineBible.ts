@@ -1,3 +1,5 @@
+import { bundledRuntime } from './modelAssets.ts'
+
 export const bibleEditions = { en: 'World English Bible (WEB)', ar: 'Arabic Van Dyck' } as const
 export type BibleLanguage = keyof typeof bibleEditions
 export type BibleVerse = {
@@ -17,7 +19,9 @@ type Book = {
 }
 type Edition = { books: Book[]; aliases: Map<string, Book> }
 
-const files = { en: '/bible/en.json.gz', ar: '/bible/ar.json.gz' }
+const files = bundledRuntime
+  ? { en: '/bible/en.json', ar: '/bible/ar.json' }
+  : { en: '/bible/en.json.gz', ar: '/bible/ar.json.gz' }
 const editions = new Map<BibleLanguage, Promise<Edition>>()
 
 function fold(value: string) {

@@ -16,7 +16,7 @@ Verify Catena and New Advent results for patristics, the master prompt's Orthodo
 
 ## Mobile
 
-Keep one logo-matched, accessible React interface for web, iOS and Android. Verify the small chat thumbnail in light and dark themes, mobile layout and app updates. Support four named modes, prewritten guides and book search in the library, selectable language, optional history, bookmarks and sharing one answer as plain text or a CopticGPT link. Show user consent, cost and retention settings for online requests. Verify native model download, deletion, local inference, sharing and file saving on physical phones before store release. See [mobile builds](MOBILE.md).
+Keep one logo-matched, accessible React interface for web, iOS and Android. Verify the small chat thumbnail in light and dark themes, mobile layout and app updates. Support four named modes, prewritten guides and book search in the library, selectable language, optional history, bookmarks and sharing one answer as plain text or a CopticGPT link. Explain cost, privacy and available online options in Settings. Verify native model download, deletion, local inference, sharing and file saving on physical phones before store release. See [mobile builds](MOBILE.md).
 
 ## Model selection
 
@@ -38,20 +38,23 @@ Collect accessible early Christian commentaries, sermons, works and fragments th
 
 Rebuild the [private manifest](LIBRARY-MANIFEST.md) from a successful record audit. Lead with Coptic Reader, Liturgies, Psalmody, Agpeya, Melodies, Clergy and Special Ceremonies. Include the Orthodox Study Bible, modern and patristic commentaries, spiritual books, other study material and all remaining sources. Separate exact texts from related editions, scans and gaps. Keep full texts, keys, database receipts and private reports outside deployed files.
 
-## Web-first update
+## Web and native testing
 
 Use [the staging PWA](https://copticgpt-test.vercel.app) while the web features are changing. Keep [Dev](https://copticgpt-dev.vercel.app) on its own release with diagnostic details. Honor a maximum monthly total of $50 across hosting, databases, inference and tools, for an audience of hundreds to thousands. Retain the zero-cost shared model route during staging. Validate any future funded route against measured tokens, retries, traffic and a shared hard limit before turning it on. Treat historical Custom GPT usage, plugin adoption and PWA diagnostics as independent data sources.
 
-Keep chats locally by default. Send previous turns only with a separate opt-in. The model selection workstream also covers low-cost providers and compatible PocketPal GGUF and Google LiteRT-LM imports. Track the limits of each browser and model. No store submission or native compilation is planned during web iteration.
+Keep chats locally by default. Send previous turns only with a separate opt-in. The model selection workstream also covers low-cost providers and compatible PocketPal GGUF and Google LiteRT-LM imports. Track the limits of each browser and model. Build and test the Android APK and iOS Simulator app alongside the website. Keep release signing and store submissions separate.
 
 ### iOS agent
 
-Verify Safari and Home Screen installation, storage isolation, updates, touch interactions, link and file sharing, offline model support and physical-device gaps. Keep the [Apple Intelligence plan](IOS.md) separate from PWA behavior.
+Verify the iOS app’s document picker, offline voice, LiteRT model replacement, Safari and Home Screen installation, storage isolation, updates, touch interactions, link and file sharing, offline model support and physical-device gaps. Keep the [Apple Intelligence plan](IOS.md) separate from PWA behavior.
 
 ### Android agent
 
-Recheck installation, offline reload, the Send button, keyboard layout, file downloads and on-device inference in Chrome. Maintain the [Android regression test and Gemini Nano plan](ANDROID.md).
+Recheck installation, offline reload, the Send button, keyboard layout, file downloads, local speech and on-device inference in the APK and Chrome. Maintain the [Android regression test and Gemini Nano plan](ANDROID.md).
 
+### Voice agent
+
+Verify the speech downloads, local dictation, installed English and Arabic voices and the two optional English neural voices. Test interruption, backgrounding, cancellation, offline reload and permission denial before device release.
 
 ### QA agent
 

@@ -1,3 +1,4 @@
+import { canUseRuntime, clearModelPack, hasModelPack, openModelPack, supportsSIMD } from './modelAssets.ts'
 import { useSyncExternalStore } from 'react'
 import { packFiles, voicePacks, voiceCache, voiceRoot, type Pack, type Part, type Lang } from './voiceCore.ts'
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -56,24 +57,20 @@ export function useVoiceStatus() {
   return useSyncExternalStore(subscribe, getVoiceStatus)
 }
 
-async function exists(cache: Cache, asset: Part) {
-  const result = await cache.match(voiceRoot + asset.path)
-  return result?.headers.get('X-Coptic-Hash') === asset.hash
-}
 const missing = { reading: false, dictation: false, piper: false, hasFiles: false }
 async function updatePacks() {
   const id = ++generation
   try {
-    if (!globalThis.caches || !(await caches.has(voiceCache))) {
+    if (!(await hasModelPack(voiceCache))) {
       if (id === generation) notify(missing)
       return
     }
-    const cache = await caches.open(voiceCache)
+    const cache = await openModelPack(voiceCache, voiceRoot)
     const present = new Set<string>()
     const files = new Set(voicePacks.flatMap(packFiles))
     await Promise.all(
       [...files].map(async (asset) => {
-        if (await exists(cache, asset)) present.add(asset.path)
+        if (await cache.has(asset)) present.add(asset.path)
       }),
     )
     const installed = (pack: Pack) => packFiles(pack).every((asset) => present.has(asset.path))
@@ -91,13 +88,13 @@ async function updatePacks() {
 
 class DownloadError extends Error {}
 async function downloadPart(
-  cache: Cache,
+  cache: Awaited<ReturnType<typeof openModelPack>>,
   asset: Part,
   signal: AbortSignal,
   progress: (bytes: number) => void,
 ) {
   signal.throwIfAborted()
-  if (await exists(cache, asset)) {
+  if (await cache.has(asset)) {
     progress(asset.size)
     return
   }
@@ -139,14 +136,7 @@ async function downloadPart(
     if (read !== asset.size || bytesToHex(hash.digest()) !== asset.hash)
       throw new DownloadError('A voice file did not match the expected download. Try again later.')
     signal.throwIfAborted()
-    const type = asset.path.endsWith('.json') ? 'application/json' : 'application/octet-stream'
-    const file = new Blob(parts, { type })
-    await cache.put(
-      voiceRoot + asset.path,
-      new Response(file, {
-        headers: { 'Content-Type': type, 'Content-Length': String(asset.size), 'X-Coptic-Hash': asset.hash },
-      }),
-    )
+    await cache.save(asset, new Blob(parts), signal)
     progress(read - reported)
   } finally {
     clearTimeout(timeout)
@@ -164,13 +154,18 @@ export async function installSpeech(pack: Pack) {
   const { signal } = active
   notify({ download: pack, lastPack: pack, progress: 0, notice: 'Checking available storage…' })
   try {
-    if (!globalThis.caches || !navigator.serviceWorker?.controller)
+    if (!supportsSIMD())
+      throw new DownloadError(
+        'Update your system or browser to use downloaded voices and dictation. You can still try a device voice.',
+      )
+    if (!canUseRuntime())
       throw new DownloadError('Wait for offline setup to finish, then reopen the app while online.')
-    const cache = await caches.open(voiceCache)
+    const cache = await openModelPack(voiceCache, voiceRoot)
     const files = packFiles(pack)
-    const needed = (
-      await Promise.all(files.map(async (f) => ((await exists(cache, f)) ? 0 : f.size)))
-    ).reduce((a, b) => a + b, 0)
+    const needed = (await Promise.all(files.map(async (f) => ((await cache.has(f)) ? 0 : f.size)))).reduce(
+      (a, b) => a + b,
+      0,
+    )
     const space = await navigator.storage?.estimate?.().catch(() => undefined)
     if (space?.quota && space.usage != null && space.quota - space.usage < needed)
       throw new DownloadError('Free more browser storage first, then try again.')
@@ -212,7 +207,7 @@ export async function clearSpeech() {
   if (active) return
   try {
     ++generation
-    await caches.delete(voiceCache)
+    await clearModelPack(voiceCache)
     setSpeechPreferences({ preferred: 'auto' })
     notify({ ...missing, lastPack: undefined, notice: 'Downloaded voice files removed.' })
   } catch {

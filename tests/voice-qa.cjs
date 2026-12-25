@@ -8,6 +8,9 @@ const express = require('express')
 const assets = require('../web/src/voiceAssets.json')
 const wk = process.argv.includes('--webkit')
 const live = process.argv.includes('--live')
+// In --mobile mode serve the packaged assets from loopback and block all
+// non-packaged requests after installation. No service worker or Cache API.
+const mobile = process.argv.includes('--mobile')
 const piper = !process.argv.includes('--kokoro')
 const fixtures = process.env.VOICE_FIXTURES
 assert(live || fixtures, 'Provide VOICE_FIXTURES or explicitly pass --live to download the pinned assets.')
@@ -42,7 +45,10 @@ const server = app.listen(0, '127.0.0.1', async () => {
       : { args: ['--autoplay-policy=no-user-gesture-required'] },
   )
   try {
-    const page = await b.newPage({ ...devices['iPhone 15 Pro Max'] })
+    const page = await b.newPage({
+      ...devices['iPhone 15 Pro Max'],
+      serviceWorkers: mobile ? 'block' : 'allow',
+    })
     page.setDefaultTimeout(22000)
     const faults = []
     page.on('pageerror', (e) => faults.push(e.name))
@@ -51,8 +57,11 @@ const server = app.listen(0, '127.0.0.1', async () => {
       if (request.method() === 'POST' && new URL(request.url()).pathname !== '/api/qa') submitted = true
     })
     const external = []
+    let disconnected = false
     await page.route('**/*', (route) => {
       const u = new URL(route.request().url())
+      if (mobile && disconnected && (u.pathname.startsWith('/fixture/') || u.pathname.startsWith('/api/')))
+        return route.abort()
       if (u.hostname === '127.0.0.1' || u.protocol === 'blob:') return route.continue()
       external.push(u.hostname)
       if (live && route.request().method() === 'GET' && assets.some((a) => a.url === u.href))
@@ -60,7 +69,11 @@ const server = app.listen(0, '127.0.0.1', async () => {
       return route.abort()
     })
     await page.addInitScript(
-      ({ assets, live, sampleRate, wk }) => {
+      ({ assets, live, sampleRate, wk, mobile }) => {
+        if (mobile) {
+          delete Navigator.prototype.serviceWorker
+          Object.defineProperty(window, 'caches', { value: undefined })
+        }
         const orig = window.fetch
         window.fetch = (input, opts) => {
           const n = assets.findIndex((asset) => asset.url === String(input) && asset.url.startsWith('https'))
@@ -115,13 +128,18 @@ const server = app.listen(0, '127.0.0.1', async () => {
             return node
           }
       },
-      { assets, live, sampleRate: piper ? 16000 : 24000, wk },
+      { assets, live, sampleRate: piper ? 16000 : 24000, wk, mobile },
     )
     const button = (name) => page.getByRole('button', { name, exact: true })
     await page.goto('http://127.0.0.1:' + server.address().port)
-    await page.evaluate(() => navigator.serviceWorker.ready)
-    await page.waitForFunction(() => !!navigator.serviceWorker.controller)
-    console.log('PWA installed', wk ? 'WebKit' : 'Chrome')
+    if (mobile) {
+      assert(await page.evaluate(() => !navigator.serviceWorker?.controller && !window.caches))
+      assert.equal(await page.locator('meta[http-equiv="Content-Security-Policy"]').count(), 1)
+    } else {
+      await page.evaluate(() => navigator.serviceWorker.ready)
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+    }
+    console.log(mobile ? 'Bundled runtime' : 'PWA installed', wk ? 'WebKit' : 'Chrome')
     assert.equal(external.length, 0)
     await button('Set up dictation').click()
     assert.equal(external.length, 0)
@@ -152,7 +170,8 @@ const server = app.listen(0, '127.0.0.1', async () => {
       ),
     )
     const downloads = external.length
-    await page.context().setOffline(true)
+    disconnected = true
+    if (!mobile) await page.context().setOffline(true)
     await page.reload({ waitUntil: 'domcontentloaded' })
     await button('Dictate a question').waitFor()
     console.log('Offline reload done')

@@ -1,28 +1,16 @@
-import { normalizedMean, queryIds, semanticFiles, semanticRoot } from './semanticCore.ts'
+import { normalizedMean, queryIds, semanticCache, semanticFiles, semanticRoot } from './semanticCore.ts'
+import { localModelWorker } from './modelWorker.ts'
 
-const base = new URL(semanticRoot, self.location.origin).href
-const allowed = new Set(semanticFiles.map((asset) => base + asset.path))
-const localFetch = self.fetch.bind(self)
-self.fetch = (input, init) => {
-  const url = new URL(input instanceof Request ? input.url : String(input), self.location.href).href
-  const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
-  if (!allowed.has(url) || method !== 'GET') return Promise.reject(Error('Unknown search model file.'))
-  return localFetch(url, {
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    redirect: 'error',
-    signal: init?.signal,
-  })
-}
+const { runtime, wasmPaths } = localModelWorker(semanticCache, semanticRoot, semanticFiles)
 
 async function loadEngine() {
-  const src = base + 'transformers.min.js'
+  const src = runtime + 'transformers.min.js'
   const tr = await import(/* @vite-ignore */ src)
   tr.env.allowRemoteModels = false
   tr.env.allowLocalModels = true
   tr.env.useBrowserCache = false
   tr.env.localModelPath = semanticRoot
-  tr.env.backends.onnx.wasm.wasmPaths = base
+  tr.env.backends.onnx.wasm.wasmPaths = wasmPaths
   tr.env.backends.onnx.wasm.numThreads = 1
   tr.env.backends.onnx.wasm.proxy = false
   const model = 'multilingual-e5-small'

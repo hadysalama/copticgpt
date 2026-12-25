@@ -48,6 +48,7 @@ function recoverAsset(event: Event) {
 }
 
 if (!native) startQA()
+else if (import.meta.env.VITE_API_ORIGIN) startQA(import.meta.env.VITE_API_ORIGIN)
 startInstall()
 if (import.meta.env.PROD && !native) {
   window.addEventListener('vite:preloadError', recoverAsset)

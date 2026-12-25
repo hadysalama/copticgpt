@@ -10,7 +10,10 @@ const { once } = require('node:events')
 const assert = require('node:assert/strict')
 const express = require('express')
 const { chromium, webkit, devices } = require('playwright')
-const { semanticFiles } = require('../web/src/semanticCore.ts')
+const mobile = process.argv.includes('--mobile')
+const semanticFiles = mobile
+  ? require('../web/src/semanticAssets.json')
+  : require('../web/src/semanticCore.ts').semanticFiles
 const wk = process.argv.includes('--webkit')
 const live = process.argv.includes('--live')
 const files = process.env.SEMANTIC_FILES
@@ -33,6 +36,7 @@ function build(site) {
   mkdirSync(join(site, 'web/src'), { recursive: true })
   for (const f of [
     'scripts/precache.mjs',
+    'scripts/native-assets.mjs',
     'scripts/worker.js',
     'package.json',
     'vite.config.ts',
@@ -49,37 +53,45 @@ function build(site) {
    import {createRoot} from 'react-dom/client'
    import {PrivateLibrary} from './PrivateLibrary.tsx'
    import * as search from './semantic.ts'
+   import {openModelPack,readModelFile,bundledRuntime} from './modelAssets.ts'
    import {vectorScores,rankRecords} from './libraryIndex.ts'
    import {clearSpeech} from './voiceStorage.ts'
    import './styles.css'
    import './offline.css'
    import './offline-tools.css'
-   window.test={...search,clearSpeech,vectorScores,rankRecords}
+   window.test={...search,clearSpeech,vectorScores,rankRecords,openModelPack,readModelFile,bundledRuntime}
    createRoot(document.getElementById('root')!).render(<PrivateLibrary busy={false} onRead={()=>{}}/>)
-   navigator.serviceWorker.register('/sw.js')
+   if(!bundledRuntime) navigator.serviceWorker.register('/sw.js')
  `,
   )
-  execFileSync(resolve('node_modules/.bin/vite'), ['build'], { cwd: site, stdio: 'pipe' })
-  execFileSync(process.execPath, ['scripts/precache.mjs'], { cwd: site, stdio: 'pipe' })
+  const options = { cwd: site, stdio: 'pipe', env: { ...process.env, VITE_NATIVE_APP: mobile ? '1' : '0' } }
+  execFileSync(resolve('node_modules/.bin/vite'), ['build'], options)
+  execFileSync(process.execPath, ['scripts/precache.mjs'], options)
 }
 
 async function run(page, origin) {
   const faults = []
   const unexpected = []
+  let disconnected = false
   page.on('pageerror', (e) => faults.push(e.name))
   await page.route('**/*', (route) => {
     const req = route.request()
     const url = new URL(req.url())
     if (
       req.method() === 'GET' &&
-      ((url.origin === origin && !url.search) || (live && semanticFiles.some((f) => f.url === url.href)))
+      ((url.origin === origin && !url.search && !(disconnected && url.pathname.startsWith('/fixture/'))) ||
+        (!disconnected && live && semanticFiles.some((f) => f.url === url.href)))
     )
       return route.continue()
     unexpected.push(req.method())
     return route.abort()
   })
   await page.addInitScript(
-    ({ files, live }) => {
+    ({ files, live, mobile }) => {
+      if (mobile) {
+        delete Navigator.prototype.serviceWorker
+        Object.defineProperty(window, 'caches', { value: undefined })
+      }
       const fetch = window.fetch.bind(window)
       window.requests = []
       window.fetch = (url, opts) => {
@@ -96,12 +108,20 @@ async function run(page, origin) {
         return fetch(live ? url : '/fixture/' + file, opts)
       }
     },
-    { files: semanticFiles.map((a) => a.url), live },
+    { files: semanticFiles.map((a) => a.url), live, mobile },
   )
   page.setDefaultTimeout(25000)
   await page.goto(origin)
-  await page.evaluate(() => navigator.serviceWorker.ready)
-  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  if (mobile) {
+    assert(
+      await page.evaluate(
+        () => test.bundledRuntime && !navigator.serviceWorker?.controller && !window.caches,
+      ),
+    )
+  } else {
+    await page.evaluate(() => navigator.serviceWorker.ready)
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  }
   const button = (name) => page.getByRole('button', { name })
   assert.equal(await page.evaluate(() => test.semanticReady()), false)
   assert.equal(
@@ -140,13 +160,17 @@ async function run(page, origin) {
   await page.getByText(/search model is ready offline/i).waitFor({ timeout: 180000 })
   assert.equal(await page.evaluate(() => window.requests.filter((i) => i === 0).length), 2)
   await page.evaluate(async () => {
-    const cache = await caches.open('coptic-voice-v1')
-    await cache.put('/runtime/voice-v1/sample', new Response('test'))
+    const cache = await test.openModelPack('coptic-voice-v1', '/runtime/voice-v1/')
+    await cache.save({ path: 'sample', size: 4, hash: 'sample' }, new Blob(['test']))
     await test.clearSpeech()
+    const reopened = await test.openModelPack('coptic-voice-v1', '/runtime/voice-v1/')
+    if (await reopened.has({ path: 'sample', size: 4, hash: 'sample' }))
+      throw Error('Clearing voice assets failed.')
   })
   assert(await page.evaluate(() => test.semanticReady()))
   console.log('Install, integrity checking, cancellation and verified-file reuse passed')
-  await page.context().setOffline(true)
+  disconnected = true
+  if (!mobile) await page.context().setOffline(true)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await button('Remove search model').waitFor()
   const vectors = await page.evaluate(
@@ -206,8 +230,17 @@ async function run(page, origin) {
       (e) => e.name === 'AbortError',
     )
     controller.abort()
-    const speech = await caches.open('coptic-voice-v1')
-    await speech.put('/runtime/voice-v1/sample', new Response('intact'))
+    const speech = await test.openModelPack('coptic-voice-v1', '/runtime/voice-v1/')
+    await speech.save({ path: 'sample', size: 6, hash: 'sample' }, new Blob(['intact']))
+    if (test.bundledRuntime) {
+      const rejected = await test
+        .readModelFile('coptic-voice-v1', { path: 'sample', size: 6, hash: 'unexpected' })
+        .then(
+          () => false,
+          () => true,
+        )
+      return { rejected, canceled: await pending, downloads: window.requests.length }
+    }
     const cache = await caches.open('coptic-semantic-v1')
     const script = '/runtime/semantic-v1/transformers.min.js'
     const original = await cache.match(script)
@@ -223,15 +256,16 @@ async function run(page, origin) {
   await button(/Download search model/).waitFor()
   assert.equal(await page.evaluate(() => test.semanticReady()), false)
   assert.equal(
-    await page.evaluate(async () => await (await caches.match('/runtime/voice-v1/sample')).text()),
+    await page.evaluate(async () => {
+      if (!test.bundledRuntime) return (await caches.match('/runtime/voice-v1/sample')).text()
+      return (await test.readModelFile('coptic-voice-v1', { path: 'sample', size: 6, hash: 'sample' })).text()
+    }),
     'intact',
   )
   await search('airplanes', 1, false)
   assert.deepEqual(faults, [])
   assert.deepEqual(unexpected, [])
-  console.log(
-    'Offline reload, canceled queries, corrupt executable rejection and independent deletion passed',
-  )
+  console.log('Offline reload, canceled queries, mismatched asset rejection and independent deletion passed')
 }
 async function main() {
   const site = mkdtempSync(join(tmpdir(), 'coptic-semantic-qa-'))
@@ -258,7 +292,7 @@ async function main() {
       wk ? { executablePath: process.env.WEBKIT_EXECUTABLE } : {},
     )
     await run(
-      await browser.newPage({ ...devices['iPhone 15 Pro Max'] }),
+      await browser.newPage({ ...devices['iPhone 15 Pro Max'], serviceWorkers: mobile ? 'block' : 'allow' }),
       'http://127.0.0.1:' + server.address().port,
     )
   } finally {

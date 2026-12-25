@@ -2,6 +2,8 @@ import captureURL from './voiceCapture.worklet.js?url&no-inline'
 import { useSyncExternalStore } from 'react'
 import { mono16k, speechLanguage, speechParts, type SpeechInput, type SpeechOutput } from './voiceCore.ts'
 import { getVoiceStatus } from './voiceStorage.ts'
+import { canUseRuntime } from './modelAssets.ts'
+import { deviceReader, hasDeviceSpeech } from './mobileSpeech.ts'
 
 let worker: Worker | undefined
 let engine: SpeechInput['type'] | undefined
@@ -16,7 +18,7 @@ function releaseWorker() {
 
 async function infer(payload: SpeechInput, signal: AbortSignal) {
   signal.throwIfAborted()
-  if (!navigator.serviceWorker?.controller) throw Error('Missing app cache')
+  if (!canUseRuntime()) throw Error('Missing app cache')
   clearTimeout(idle)
   if (engine !== payload.type) releaseWorker()
   worker ??= new Worker(new URL('./voiceEngine.worker.ts', import.meta.url), {
@@ -232,7 +234,8 @@ export async function speak(owner: string, text: string, languageHint = '') {
         : options.reading
           ? 'reading'
           : null
-  if (!neural && !voice)
+  const reader = !neural && hasDeviceSpeech ? deviceReader(language, options.speed) : undefined
+  if (!neural && !voice && !reader)
     throw Error(
       language === 'en'
         ? 'Choose a voice in Voice settings to hear this answer.'
@@ -249,6 +252,7 @@ export async function speak(owner: string, text: string, languageHint = '') {
     controller.abort()
     resume?.()
     if (neural) void context?.close().catch(() => {})
+    else if (reader) reader.stop()
     else globalThis.speechSynthesis?.cancel()
     if (currentCancel === cancel) {
       currentCancel = undefined
@@ -262,6 +266,8 @@ export async function speak(owner: string, text: string, languageHint = '') {
     if (neural) {
       if (paused) void context?.suspend().catch(cancel)
       else void context?.resume().catch(cancel)
+    } else if (reader) {
+      if (paused) reader.stop()
     } else if (paused) speechSynthesis.pause()
     else speechSynthesis.resume()
     if (!paused) resume?.()
@@ -305,6 +311,14 @@ export async function speak(owner: string, text: string, languageHint = '') {
         source.start()
       }
       await previous
+    } else if (reader) {
+      update({ owner, playback: 'playing' })
+      for (const part of parts) {
+        do {
+          await unpaused()
+          signal.throwIfAborted()
+        } while (!(await reader.play(part)))
+      }
     } else if (voice) {
       update({ owner, playback: 'playing' })
       for (const part of parts) {

@@ -122,7 +122,10 @@ test('Speech setup refuses insufficient storage and corrupt files, supports canc
   assert.equal(requests[0], first.url)
   assert.match(getVoiceStatus().notice ?? '', /did not match/)
   assert.equal(getVoiceStatus().dictation, false)
-  files.set(voiceRoot + first.path, new Response(null, { headers: { 'X-Coptic-Hash': first.hash } }))
+  files.set(
+    voiceRoot + first.path,
+    new Response(null, { headers: { 'X-Coptic-Hash': first.hash, 'Content-Length': String(first.size) } }),
+  )
   globalThis.fetch = async (url, opts) => {
     requests.push(String(url))
     assert.equal(opts?.credentials, 'omit')

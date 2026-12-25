@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Check, Download, LoaderCircle, Mic, Pause, Play, Square, Trash2, Volume2, X } from 'lucide-react'
 import { downloadSize, type Lang, type Pack } from './voiceCore.ts'
+import { hasDeviceSpeech, speechLanguages } from './mobileSpeech.ts'
+import { bundledRuntime } from './modelAssets.ts'
 import {
   cancelAudio,
   cancelOwnedAudio,
-  deviceVoice,
   localVoices,
   releaseAudio,
   speak,
@@ -74,9 +75,18 @@ function InstallVoice({ pack }: { pack: Pack }) {
 
 export function VoiceSettings() {
   const status = useVoiceStatus()
-  const [voices, setVoices] = useState(0)
+  const [voices, setVoices] = useState<string[]>([])
   useEffect(() => {
-    const update = () => setVoices(localVoices().length)
+    if (hasDeviceSpeech) {
+      let open = true
+      void speechLanguages().then((languages) => {
+        if (open) setVoices(languages)
+      })
+      return () => {
+        open = false
+      }
+    }
+    const update = () => setVoices(localVoices().map((v) => v.lang.toLowerCase().split(/[-_]/)[0]))
     update()
     window.speechSynthesis?.addEventListener?.('voiceschanged', update)
     return () => window.speechSynthesis?.removeEventListener?.('voiceschanged', update)
@@ -133,7 +143,7 @@ export function VoiceSettings() {
             >
               {status.piper && <option value="piper">Piper · Kathleen</option>}
               {status.reading && <option value="kokoro">Kokoro · Heart</option>}
-              <option value="device">Device voice</option>
+              {voices.includes('en') && <option value="device">Device voice</option>}
             </select>
           </label>
         )}
@@ -151,15 +161,17 @@ export function VoiceSettings() {
           </select>
         </label>
         <p>
-          {voices && deviceVoice('ar')
+          {voices.includes('ar')
             ? 'Arabic voice available on this device.'
-            : 'To hear Arabic, install an Arabic voice in your device settings.'}
+            : hasDeviceSpeech || globalThis.speechSynthesis
+              ? 'To hear Arabic, install an offline Arabic voice in your device settings.'
+              : 'This browser does not support device voices. Piper and Kokoro read English only.'}
         </p>
       </div>
       {!status.lastPack && status.notice && <p role="status">{status.notice}</p>}
       <p>
-        The first download includes a shared speech engine. Keep this window open during setup. Record in a
-        quiet place and check Bible references.
+        {!bundledRuntime && 'The first download includes a shared speech engine. '}Keep this window open
+        during setup. Record in a quiet place and check Bible references.
       </p>
       {status.hasFiles && (
         <button

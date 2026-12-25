@@ -44,15 +44,16 @@ const voiceFiles = fileMap('voice-v1', voiceAssets)
 const semanticFiles = fileMap('semantic-v1', semanticAssets)
 const version = createHash('sha256').update(worker).update(voiceFiles).update(semanticFiles)
 for (const path of entries) version.update(path).update(readFileSync('dist' + path))
-writeFileSync(
-  'dist/sw.js',
-  `const assets = ${JSON.stringify(entries)}
+if (process.env.VITE_NATIVE_APP !== '1')
+  writeFileSync(
+    'dist/sw.js',
+    `const assets = ${JSON.stringify(entries)}
 const entry = ${JSON.stringify(entry)}
 const voiceFiles = ${voiceFiles}
 const semanticFiles = ${semanticFiles}
 const cacheId = 'coptic-${version.digest('hex').slice(0, 16)}'
 ` + worker,
-)
+  )
 
 // Ship the portable build on demand. It stays out of the default app cache.
 mkdirSync('dist/runtime/voice-v1', { recursive: true })
@@ -63,6 +64,12 @@ if (
 )
   throw Error('The phonemizer differs from the pinned speech runtime.')
 writeFileSync('dist/runtime/voice-v1/phonemizer.js', phonemizer)
+if (process.env.VITE_NATIVE_APP === '1') {
+  const { packageRuntime } = await import('./native-assets.mjs')
+  await packageRuntime(voiceAssets)
+  // The native LiteRT plugin replaces the 38 MB browser runtime.
+  process.exit(0)
+}
 const optional = 'dist/runtime/litert-0.21.0'
 mkdirSync(optional, { recursive: true })
 for (const ext of ['js', 'wasm']) {

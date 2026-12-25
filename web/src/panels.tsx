@@ -38,7 +38,8 @@ import {
 } from 'lucide-react'
 import { guides, safetyAnswer, sourceLink, topics, type Guide, type Turn } from './library.ts'
 import { orthodoxyChapters } from './orthodoxyGuides.ts'
-import { modes, request, type Status, type Mode } from './client.ts'
+import { saveMobileFile } from './mobileFiles.ts'
+import { modes, native, request, type Status, type Mode } from './client.ts'
 
 export const symbols: Record<string, typeof BookOpen> = {
   Scripture: BookOpen,
@@ -350,6 +351,7 @@ function ExportOptions({ turn }: { turn: Turn }) {
   const [busy, setBusy] = useState<Format>()
   const [failed, setFailed] = useState(false)
   const [ready, setReady] = useState<{ url: string; filename: string }>()
+  const [saved, setSaved] = useState(false)
   const current = useRef<Worker | null>(null)
   const suggested =
     /\b(?:docx?|document|handout|worksheet|essay|report|slides?|slide[ -]?deck|presentation|powerpoint|pptx?|spreadsheet|excel|xlsx?|workbook)\b|ملف|مستند|شرائح|عرض تقديمي|جدول بيانات/i.test(
@@ -373,6 +375,7 @@ function ExportOptions({ turn }: { turn: Turn }) {
     setBusy(format)
     setFailed(false)
     setReady(undefined)
+    setSaved(false)
     function finish() {
       current.current?.terminate()
       current.current = null
@@ -387,12 +390,23 @@ function ExportOptions({ turn }: { turn: Turn }) {
       const worker = new Worker(new URL('./document.worker.ts', import.meta.url), { type: 'module' })
       current.current = worker
       worker.onerror = worker.onmessageerror = fail
-      worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+      worker.onmessage = async ({ data }: MessageEvent<unknown>) => {
         if (!(data instanceof Blob) || !data.size) return fail()
+        const filename = 'CopticGPT.' + format
+        if (native) {
+          try {
+            const stored = await saveMobileFile(filename, data)
+            if (stored) qa('export_ready')
+            setSaved(stored)
+            finish()
+          } catch {
+            fail()
+          }
+          return
+        }
         finish()
         qa('export_ready')
         const url = URL.createObjectURL(data)
-        const filename = 'CopticGPT.' + format
         setReady({ url, filename })
         const link = document.createElement('a')
         link.download = filename
@@ -429,6 +443,7 @@ function ExportOptions({ turn }: { turn: Turn }) {
         ))}
       </div>
       {busy && <p role="status">Preparing .{busy}…</p>}
+      {saved && <p role="status">Document saved.</p>}
       {failed && <p role="alert">Could not create this file. Try again or share the text.</p>}
       {ready && (
         <a href={ready.url} download={ready.filename}>

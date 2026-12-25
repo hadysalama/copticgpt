@@ -11,6 +11,13 @@ import {
 } from './offlineStore.ts'
 import { runLiteRT, validateLiteRT, clearLiteRT } from './litert.ts'
 import { checkLiteDevice, inspectLiteModel, liteFailure, LiteIssue } from './liteModel.ts'
+import {
+  generateLocal,
+  hasNativeEngine,
+  localInstallation,
+  removeLocalInstallation,
+  unloadLocalEngine,
+} from './mobileModel.ts'
 import { basePrompt } from './prompt.ts'
 import type { OfflineReading } from './offlineStudy.ts'
 import { useSyncExternalStore } from 'react'
@@ -21,11 +28,38 @@ import { findGuides, guides, type Turn } from './library.ts'
 import { offlineCatalog, type CatalogEntry } from './offlineCatalog.ts'
 
 const ready = 'Ready on this device. Offline questions stay here.'
-type Active = { name: string; size: number; hash: string; lite?: boolean; session?: boolean }
+type Active = {
+  name: string
+  size: number
+  hash: string
+  lite?: boolean
+  session?: boolean
+  device?: boolean
+}
 let temporary: Installation | undefined
 let active: Active | undefined
+let device: Active | undefined
+let saved: Active | undefined
+const preferredEngine = 'coptic.offlineEngine'
+function preferDevice() {
+  try {
+    return localStorage.getItem(preferredEngine) !== 'web'
+  } catch {
+    return true
+  }
+}
+function rememberActive() {
+  if (!hasNativeEngine || temporary || !active) return
+  try {
+    localStorage.setItem(preferredEngine, active.device ? 'device' : 'web')
+  } catch {
+    /* Session only */
+  }
+}
 type Status = {
   active?: Active
+  device?: Active
+  saved?: Active
   state: 'missing' | 'downloading' | 'ready' | 'running' | 'error'
   message: string
   progress: number
@@ -36,7 +70,7 @@ let checking = false
 const listeners = new Set<() => void>()
 
 function update(state: Status['state'], message: string, progress = 0) {
-  status = { state, message, progress, active }
+  status = { state, message, progress, active, device, saved }
   listeners.forEach((listener) => listener())
 }
 
@@ -52,8 +86,12 @@ function describe(data?: Stored): Active | undefined {
 async function check() {
   checking = true
   try {
-    const data = await readModel()
-    active = describe(data)
+    device = await localInstallation().catch(() => undefined)
+    const data = await readModel().catch((error) => {
+      if (!device) throw error
+    })
+    saved = describe(data ?? undefined)
+    active = (preferDevice() && device) || saved || device
     if (active) update('ready', ready, 1)
     else update('missing', data ? 'Download the updated offline model to continue.' : '')
   } catch {
@@ -61,6 +99,44 @@ async function check() {
   } finally {
     checking = false
   }
+}
+
+export async function selectNativeModel(pick = false) {
+  if (!hasNativeEngine || checking || download || status.state === 'running') return
+  update(
+    'running',
+    pick
+      ? 'Choose a .litertlm file and keep the app open while it is checked.'
+      : 'Opening the installed model…',
+  )
+  try {
+    const found = await localInstallation(pick)
+    if (!found) {
+      update(active ? 'ready' : 'missing', active ? ready : 'No model selected.', active ? 1 : 0)
+      return
+    }
+    temporary = undefined
+    active = device = found
+    rememberActive()
+    update('ready', ready, 1)
+  } catch {
+    update(
+      active ? 'ready' : 'error',
+      'This device could not open that LiteRT model. Check storage or try a smaller version.' +
+        (active ? ' Your previous model is still available.' : ''),
+      active ? 1 : 0,
+    )
+  }
+}
+
+export async function selectSavedModel() {
+  if (!saved || checking || download || status.state === 'running') return
+  update('running', 'Switching models…')
+  await unloadLocalEngine()
+  temporary = undefined
+  active = saved
+  rememberActive()
+  update('ready', ready, 1)
 }
 
 function subscribe(listener: () => void) {
@@ -239,6 +315,7 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
   const { signal } = download
   update('downloading', local ? 'Checking the selected file…' : 'Preparing the download…')
   try {
+    if (active?.device) await unloadLocalEngine()
     if (lite) {
       if (local) {
         const review = await inspectLiteModel(choice, choice.name)
@@ -294,7 +371,8 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
     )
     if (!lite && active?.lite) await clearLiteRT().catch(() => {})
     temporary = undefined
-    active = describe(installed)
+    active = saved = describe(installed)
+    rememberActive()
     update('ready', ready, 1)
   } catch (error) {
     if (lite && !active?.lite) await clearLiteRT().catch(() => {})
@@ -327,6 +405,7 @@ export async function useFromFiles(entry: CatalogEntry | undefined, file: File) 
   const signal = download.signal
   update('downloading', 'Checking your model file…')
   try {
+    if (active?.device) await unloadLocalEngine()
     if (lite) {
       const review = await inspectLiteModel(file, file.name)
       if (review.issue) throw new LiteIssue(review.issue)
@@ -392,10 +471,22 @@ export async function removeOffline() {
   }
   update('running', 'Removing the offline model…')
   try {
-    await removeModel()
-    await clearLiteRT().catch(() => {})
-    active = undefined
-    update('missing', 'Offline model removed.')
+    if (active?.device) {
+      await removeLocalInstallation()
+      device = undefined
+      active = saved
+    } else {
+      await removeModel()
+      await clearLiteRT().catch(() => {})
+      saved = undefined
+      active = device
+    }
+    rememberActive()
+    update(
+      active ? 'ready' : 'missing',
+      'Offline model removed.' + (active ? ' Now using ' + active.name + '.' : ''),
+      active ? 1 : 0,
+    )
   } catch {
     update('ready', 'Could not remove the model. Try again.', 1)
   }
@@ -478,6 +569,22 @@ export async function runOffline(
   if (question.length > 650) throw new Error('Shorten your offline question to 650 characters or less.')
   update('running', 'Loading the model on this device…')
   try {
+    if (active?.device) {
+      const { messages, guide } = messagesFor(question, history, false, reading)
+      update('running', 'Answering on this device…')
+      const answer = await generateLocal(
+        messages.map(({ role, content }) => ({ role, content: String(content ?? '') })),
+        signal,
+      )
+      return {
+        question,
+        answer,
+        kind: 'Offline',
+        model: active.name,
+        sources: guide ? [guide.source] : [],
+        links: guide ? [guide.href ?? null] : [],
+      }
+    }
     const stored = temporary ?? (await readModel())
     if (!temporary) active = describe(stored)
     const chosen = active
@@ -536,6 +643,8 @@ export async function runOffline(
     })
   } catch (error) {
     signal.throwIfAborted()
+    if (active?.device)
+      throw new Error('This device could not answer with LiteRT. Try a shorter question or a smaller model.')
     if (active?.lite) throw new Error(liteFailure(error))
     throw new Error(
       active

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { hasNativeEngine } from './mobileModel.ts'
+import { bundledRuntime } from './modelAssets.ts'
 import { modelSize, offlineCatalog } from './offlineCatalog.ts'
 import './offline-guide.css'
 
@@ -67,11 +69,22 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
         {picks.slice(1).map(recommendation)}
       </details>
       <details>
-        <summary>Bringing Gemma from an iPhone</summary>
-        <p>
-          Keep your Google AI Edge Gallery download in that app. Its native Gemma 4 E2B and E4B files use a
-          different format from the browser builds.
-        </p>
+        <summary>
+          {hasNativeEngine ? 'Use Gemma from Google AI Edge Gallery' : 'Bringing Gemma from an iPhone'}
+        </summary>
+        {hasNativeEngine ? (
+          <p>
+            Save the .litertlm file to Files. In Offline models, choose{' '}
+            <strong>Google AI Edge Gallery</strong>, then <strong>Choose .litertlm from Files</strong>. The
+            app tests the file before switching. If E4B needs more memory than your device can provide, try
+            E2B.
+          </p>
+        ) : (
+          <p>
+            Keep your Google AI Edge Gallery download in that app. Its native Gemma 4 E2B and E4B files use a
+            different format from the browser builds.
+          </p>
+        )}
         <p>
           Start with Gemma 4 E2B-IT Q3_K_S if your phone has enough memory. Select{' '}
           <strong>Save to Files</strong>, then <strong>Use from Files</strong> and pick the matching GGUF.
@@ -81,11 +94,13 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
           For E4B, try the 3.22 GB QAT UD-Q2_K_XL GGUF with <strong>Use from Files</strong>. It needs extra
           working memory. If the app reloads, switch to a smaller model.
         </p>
-        <p>
-          Google also offers experimental WebGPU files ending in <strong>-gpu.litertlm</strong> or{' '}
-          <strong>-web.litertlm</strong>. A browser can support WebGPU and still run out of memory for a large
-          model.
-        </p>
+        {!bundledRuntime && (
+          <p>
+            Google also offers experimental WebGPU files ending in <strong>-gpu.litertlm</strong> or{' '}
+            <strong>-web.litertlm</strong>. A browser can support WebGPU and still run out of memory for a
+            large model.
+          </p>
+        )}
       </details>
       <details>
         <summary>Search your own books</summary>
@@ -103,16 +118,25 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
       <details>
         <summary>Set up and test offline</summary>
         <ol>
-          <li>
-            Use a regular browser tab or install the web app first. On iPhone, use Safari’s{' '}
-            <strong>Share</strong> menu and <strong>Add to Home Screen</strong>. On Android, look for the
-            install option in Chrome’s menu.
-          </li>
-          <li>
-            Open the app online where you’ll use it. In Settings, look for{' '}
-            <strong>Study guides ready offline</strong>. Keep the app open until your model finishes
-            downloading.
-          </li>
+          {bundledRuntime ? (
+            <li>
+              The app includes study guides and Scripture. To generate new answers, import a model or download
+              one while online. Keep the app open during setup.
+            </li>
+          ) : (
+            <>
+              <li>
+                Use a regular browser tab or install the web app first. On iPhone, use Safari’s{' '}
+                <strong>Share</strong> menu and <strong>Add to Home Screen</strong>. On Android, look for the
+                install option in Chrome’s menu.
+              </li>
+              <li>
+                Open the app online where you’ll use it. In Settings, look for{' '}
+                <strong>Study guides ready offline</strong>. Keep the app open until your model finishes
+                downloading.
+              </li>
+            </>
+          )}
           <li>
             Turn on airplane mode and turn off Wi-Fi. Reopen the same app or site, select{' '}
             <strong>CopticGPT Offline</strong> and ask “What is the Agpeya?”
@@ -131,22 +155,34 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
       <details>
         <summary>Storage, Files and updates</summary>
         <p>
-          {available != null && <>Your browser estimates {modelSize(available)} available for this site. </>}
+          {available != null && <>{modelSize(available)} estimated space for downloads. </>}
           Leave extra space for setup. A model also needs working memory. If it fails to load, try a smaller
           one.
         </p>
-        <p>
-          Downloads belong to this site and browser profile. Safari and the iPhone Home Screen app can have
-          separate storage. Clearing site data or running low on space can erase downloads.
-        </p>
+        {bundledRuntime ? (
+          <p>
+            This app has its own storage. Import any books and models you saved in your browser separately.
+            Uninstalling clears this app’s local data.
+          </p>
+        ) : (
+          <p>
+            Downloads belong to this site and browser profile. Safari and the iPhone Home Screen app can have
+            separate storage. Clearing site data or running low on space can erase downloads.
+          </p>
+        )}
         <p>
           To keep a separate copy, save the model to Files. Choose <strong>Use from Files</strong> while
           online to prepare it for this session. Select it again after reopening.
         </p>
         <p>
-          <strong>Remove model</strong> clears the installed copy. Keep your original file if you need it
-          again. In Settings, use <strong>Check for updates</strong> while connected and repeat the offline
-          test after updating.
+          Removing an installed model clears the app’s copy. Keep your original file if you need it again.
+          {!bundledRuntime && (
+            <>
+              {' '}
+              In Settings, use <strong>Check for updates</strong> while connected.
+            </>
+          )}{' '}
+          Repeat the offline test after updating.
         </p>
       </details>
     </section>

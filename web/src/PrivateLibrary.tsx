@@ -13,10 +13,17 @@ import { semanticStatus, watchSemantic } from './semantic.ts'
 import { modelSize } from './offlineCatalog.ts'
 import { bibleLanguage, findReference } from './offlineStudy.ts'
 import { offlineCommentaries } from './offlineFathers.ts'
+import type { LibraryOffer } from './mobileFiles.ts'
 import type { Turn } from './library.ts'
 import './privateLibrary.css'
 
-type LibraryProps = { onRead: (turn: Turn) => void; busy: boolean; initialQuery?: string }
+type LibraryProps = {
+  onRead: (turn: Turn) => void
+  busy: boolean
+  initialQuery?: string
+  incoming?: LibraryOffer
+  onDecision?: (accepted: boolean) => void
+}
 
 export function RelatedBookPages({ question, open }: { question: string; open: (ref: string) => void }) {
   const { info } = usePrivateBooks()
@@ -44,7 +51,7 @@ export function RelatedBookPages({ question, open }: { question: string; open: (
   )
 }
 
-export function PrivateLibrary({ onRead, busy, initialQuery = '' }: LibraryProps) {
+export function PrivateLibrary({ onRead, busy, initialQuery = '', incoming, onDecision }: LibraryProps) {
   const { info, state, progress, message } = usePrivateBooks()
   const encoder = useSyncExternalStore(watchSemantic, semanticStatus)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -55,7 +62,7 @@ export function PrivateLibrary({ onRead, busy, initialQuery = '' }: LibraryProps
   const [meaning, setMeaning] = useState(true)
   const [searching, setSearching] = useState(false)
   const [removing, setRemoving] = useState(false)
-  const blocked = state !== 'idle' || searching
+  const blocked = state !== 'idle' || searching || busy
   const reset = () => {
     pending.current?.abort()
     pending.current = null
@@ -95,6 +102,39 @@ export function PrivateLibrary({ onRead, busy, initialQuery = '' }: LibraryProps
     if (initialQuery) void search()
     return () => pending.current?.abort()
   }, [initialQuery])
+  if (incoming && onDecision)
+    return (
+      <section className="myBooks" aria-label="Open library">
+        <p>
+          <strong>
+            <bdi>{incoming.name}</bdi>
+          </strong>{' '}
+          · {modelSize(incoming.size)}
+        </p>
+        <p>
+          {info
+            ? 'Your current library will stay available until the new file passes verification.'
+            : 'This file will be checked and stored on this device.'}
+        </p>
+        <button
+          type="button"
+          className="row"
+          disabled={blocked}
+          onClick={() => {
+            reset()
+            void importBooks(incoming)
+            onDecision(true)
+          }}
+        >
+          <FileUp />
+          {info ? 'Replace my offline library' : 'Import on this device'}
+        </button>
+        <button type="button" className="row" onClick={() => onDecision(false)}>
+          <X />
+          Cancel
+        </button>
+      </section>
+    )
   return (
     <section className="myBooks" aria-label="Imported books">
       {info ? (

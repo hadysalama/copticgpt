@@ -2,6 +2,7 @@ import { qa, qaMode, draftEdit, resetDraft } from './qa.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { App as MobileApp } from '@capacitor/app'
+import { Capacitor } from '@capacitor/core'
 import {
   ArrowUp,
   ArrowUpRight,
@@ -53,6 +54,7 @@ import { releaseAudio } from './voiceAudio.ts'
 import { OfflineCalendar } from './OfflineCalendar.tsx'
 import { GuidePassage, OfflineScripture } from './OfflineScripture.tsx'
 import { BooksSection, PrivateLibrary, RelatedBookPages } from './PrivateLibrary.tsx'
+import { listenForLibrary, releaseOffer, type LibraryOffer } from './mobileFiles.ts'
 import { privateRequest, searchBooks, bookTurn } from './privateBooks.ts'
 import { releaseSemantic } from './semantic.ts'
 import { studyRequest } from './offlineStudy.ts'
@@ -186,6 +188,22 @@ export default function App() {
   const [progress, setProgress] = useState<string[] | null>(null)
   const [evidence, setEvidence] = useState<Turn>()
   const [notice, notify] = useState('')
+  const [incoming, setIncoming] = useState<LibraryOffer>()
+  useEffect(
+    () =>
+      listenForLibrary(setIncoming, () => notify('Could not open the library. Try importing it from Files.')),
+    [],
+  )
+  useEffect(() => {
+    if (incoming && !panel && !busy && !dictating) {
+      setBookRef('')
+      open('My offline books')
+    }
+  }, [incoming, panel, busy, dictating])
+  function decideLibrary(accepted: boolean) {
+    if (incoming && !accepted) void releaseOffer(incoming)
+    setIncoming(undefined)
+  }
   const [error, setError] = useState('')
   const [date, setDate] = useState(new Date())
   const [preview, setPreview] = useState<Turn>()
@@ -294,6 +312,21 @@ export default function App() {
     }
   }, [draft, home])
   useEffect(() => {
+    if (!native) return
+    // iOS reports appStateChange for permission prompts too. Stop only
+    // when the app actually goes into the background on each platform.
+    const listener =
+      Capacitor.getPlatform() === 'ios'
+        ? MobileApp.addListener('pause', releaseAudio)
+        : MobileApp.addListener('appStateChange', ({ isActive }) => {
+            if (!isActive) releaseAudio()
+          })
+    return () => {
+      void listener.then((handle) => handle.remove()).catch(() => {})
+      releaseAudio()
+    }
+  }, [])
+  useEffect(() => {
     function key(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -302,20 +335,22 @@ export default function App() {
       if (e.key === 'Escape' && !panel) setMobile(false)
     }
     document.addEventListener('keydown', key)
-    const back = native
-      ? MobileApp.addListener('backButton', () => {
-          if (panel) close()
-          else if (mobile) setMobile(false)
-          else if (!home) go('')
-          else void MobileApp.minimizeApp()
-        })
-      : null
+    const back =
+      Capacitor.getPlatform() === 'android'
+        ? MobileApp.addListener('backButton', () => {
+            if (panel) close()
+            else if (mobile) setMobile(false)
+            else if (!home) go('')
+            else void MobileApp.minimizeApp()
+          })
+        : null
     return () => {
       document.removeEventListener('keydown', key)
       void back?.then((h) => h.remove())
     }
-  }, [panel, mobile, home])
+  }, [panel, mobile, home, incoming])
   function close() {
+    if (panel === 'My offline books' && incoming) decideLibrary(false)
     setPanel(null)
     setSharing(undefined)
     setShareLink('')
@@ -737,7 +772,15 @@ export default function App() {
       case 'Offline models':
         return <OfflineModel initial={offlineChoice} onGuide={() => open('Offline guide & tools')} />
       case 'My offline books':
-        return <PrivateLibrary onRead={showReading} busy={!!busy || dictating} initialQuery={bookRef} />
+        return (
+          <PrivateLibrary
+            onRead={showReading}
+            busy={!!busy || dictating}
+            initialQuery={bookRef}
+            incoming={incoming}
+            onDecision={decideLibrary}
+          />
+        )
       case 'Offline guide & tools':
         return (
           <>

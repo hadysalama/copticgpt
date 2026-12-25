@@ -3,6 +3,7 @@ import { durations, faults, volumes, type QAEvent } from './qa-schema.ts'
 // Ephemeral, per-page grouping. Never inspect field values, key events, URLs,
 // DOM labels, clipboard data, provider payloads, stacks or exception messages.
 let session = ''
+let endpoint = '/api/qa'
 let timer: ReturnType<typeof setTimeout> | undefined
 let pending: QAEvent[] = []
 let edits = 0
@@ -27,7 +28,7 @@ function flush() {
       ? 'android'
       : 'other'
   try {
-    void fetch('/api/qa', {
+    void fetch(endpoint, {
       method: 'POST',
       credentials: 'omit',
       redirect: 'error',
@@ -78,8 +79,13 @@ export function qaFault(
   const fault = faults.find((f) => error instanceof Error && f === error.name) ?? 'Other'
   qa(type, undefined, undefined, fault)
 }
-export function startQA() {
-  if (started || !window.isSecureContext || !/^https?:$/.test(location.protocol)) return
+export function startQA(nativeOrigin?: string) {
+  if (started) return
+  if (nativeOrigin !== undefined) {
+    if (!['https://copticgpt-dev.vercel.app', 'https://copticgpt-test.vercel.app'].includes(nativeOrigin))
+      return
+    endpoint = nativeOrigin + '/api/qa'
+  } else if (!window.isSecureContext || !/^https?:$/.test(location.protocol)) return
   started = true
   try {
     session = crypto.randomUUID()

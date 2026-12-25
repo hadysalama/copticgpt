@@ -1,11 +1,14 @@
 import speechAssets from './voiceAssets.json' with { type: 'json' }
 import modelAssets from './semanticAssets.json' with { type: 'json' }
+import { bundledRuntime } from './modelAssets.ts'
 
 // Use the same runtime revision as speech. Store a dedicated copy so either
 // feature can be installed or removed without affecting the other one.
 export const semanticRoot = '/runtime/semantic-v1/'
 export const semanticCache = 'coptic-semantic-v1'
-export const semanticFiles = [...speechAssets.filter((a) => a.pack === 'runtime'), ...modelAssets]
+export const semanticFiles = bundledRuntime
+  ? modelAssets
+  : [...speechAssets.filter((a) => a.pack === 'runtime'), ...modelAssets]
 export const semanticBytes = semanticFiles.reduce((n, a) => n + a.size, 0)
 export const dimensions = 384
 export const tokenWindow = 128

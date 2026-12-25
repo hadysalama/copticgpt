@@ -1,0 +1,47 @@
+.myBooks {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.myBooks .offlineScripture {
+  padding: 5px 12px 12px;
+  background: var(--shade);
+}
+.myBooks .offlineScripture h3 {
+  font-size: 1.06rem;
+}
+.myBooks button {
+  text-align: start;
+  min-height: 44px;
+}
+.myBooks button:disabled {
+  opacity: 0.55;
+}
+.myBooks input[hidden] {
+  display: none;
+}
+.myBooks .offlineAction {
+  gap: 5px;
+}
+.myBooks .meaningToggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0;
+  font-size: 0.92rem;
+}
+.myBooks .myBookAnswers {
+  margin: 10px 0;
+  overflow: auto;
+  max-height: min(480px, 55dvh);
+}
+.myBookAnswers > details {
+  border-block-end: 1px solid var(--border);
+}
+.myBookAnswers > details > summary {
+  color: var(--accent);
+  font-size: 0.94rem;
+}
+.myBookAnswers p[dir='auto'] {
+  text-align: start;
+  white-space: pre-wrap;
+}

@@ -52,6 +52,9 @@ import { VoiceSettings, Dictate, ReadAloud, useDictating } from './voice.tsx'
 import { releaseAudio } from './voiceAudio.ts'
 import { OfflineCalendar } from './OfflineCalendar.tsx'
 import { GuidePassage, OfflineScripture } from './OfflineScripture.tsx'
+import { BooksSection, PrivateLibrary, RelatedBookPages } from './PrivateLibrary.tsx'
+import { privateRequest, searchBooks, bookTurn } from './privateBooks.ts'
+import { releaseSemantic } from './semantic.ts'
 import { studyRequest } from './offlineStudy.ts'
 import { OfflineModel } from './OfflineModel.tsx'
 import { completeWithProvider, type Prepared, useProvider, resetProvider } from './provider.ts'
@@ -104,6 +107,7 @@ type Panel =
   | 'Today'
   | 'Choose a mode'
   | 'Offline guide & tools'
+  | 'My offline books'
   | 'Offline models'
   | 'Share answer'
   | 'Report an answer'
@@ -139,6 +143,7 @@ export default function App() {
   const [mobile, setMobile] = useState(false)
   const [collapsed, collapse] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
+  const [bookRef, setBookRef] = useState('')
   const [current, setCurrent] = useState('')
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState('')
@@ -331,6 +336,7 @@ export default function App() {
             Today: 'today',
             'Choose a mode': 'mode_picker',
             'Offline guide & tools': 'offline_guide',
+            'My offline books': 'offline_guide',
             'Offline models': 'offline_models',
             'Share answer': 'share',
             'Report an answer': 'report',
@@ -396,26 +402,55 @@ export default function App() {
       setDraft('')
       return
     }
-    if (onlineUnavailable) return
-    if (!local && provider?.paid && (!dev || !menu)) {
+    const books = privateRequest(question, local)
+    const onDevice = local || !!books
+    if (!onDevice && onlineUnavailable) return
+    if (books && !local) {
+      setMode('offline')
+      setWeb(false)
+    }
+    if (!onDevice && provider?.paid && (!dev || !menu)) {
       setError('Reconnect to check the paid model or switch back to a free model in Settings.')
       return
     }
     const permission = destination + (!provider && restricted && !web ? '/zdr' : '/allow-retention')
     const started = performance.now()
     resetDraft(true)
-    qa('submit', mode)
+    if (!onDevice) qa('submit', mode)
     const controller = new AbortController()
     abort.current = controller
     setBusy(question)
-    setProgress(local ? null : [])
+    setProgress(onDevice ? null : [])
     setDraft('')
     // Keep a synchronous snapshot in case the connection drops in the same chunk as an update.
     let partial: Turn = { kind: 'Search', question, answer: '', sources: [] }
     const found = new Map<string, string | null>()
-    const timeout = local ? undefined : setTimeout(() => controller.abort(), 185000)
+    const timeout = onDevice ? undefined : setTimeout(() => controller.abort(), 185000)
     try {
-      if (local) {
+      if (onDevice) {
+        if (books) {
+          const { matches, byMeaning } = await searchBooks(books.term, controller.signal)
+          if (controller.signal.aborted) return
+          const excerpts = bookTurn(question, matches, byMeaning)
+          if (!books.explain || !matches.length || offline.state !== 'ready') {
+            add(excerpts)
+            return
+          }
+          // Keep just one inference engine in memory on a phone.
+          releaseSemantic()
+          try {
+            const best = matches[0]
+            const result = await runOffline(books.term, [], controller.signal, {
+              label: best.source,
+              text: best.passage.slice(0, 850),
+            })
+            if (!controller.signal.aborted)
+              add({ ...result, question, kind: 'Offline', links: best.url ? [best.url] : result.links })
+          } catch {
+            if (!controller.signal.aborted) add(excerpts)
+          }
+          return
+        }
         const study = await studyRequest(question, offline.state === 'ready')
         if (controller.signal.aborted) return
         if (study.turn) {
@@ -434,6 +469,7 @@ export default function App() {
           return
         }
         const previous = turns.filter((t) => t.kind === 'Offline')
+        releaseSemantic()
         const result = await runOffline(question, previous, controller.signal, study.reading)
         if (!controller.signal.aborted) add({ ...result, kind: 'Offline' })
         return
@@ -700,10 +736,13 @@ export default function App() {
       }
       case 'Offline models':
         return <OfflineModel initial={offlineChoice} onGuide={() => open('Offline guide & tools')} />
+      case 'My offline books':
+        return <PrivateLibrary onRead={showReading} busy={!!busy || dictating} initialQuery={bookRef} />
       case 'Offline guide & tools':
         return (
           <>
             <OfflineScripture onRead={showReading} busy={!!busy || dictating} />
+            <BooksSection onRead={showReading} busy={!!busy || dictating} />
             <details className="offlineSection">
               <summary>Coptic calendar, Synaxarium &amp; Agpeya</summary>
               <OfflineCalendar />
@@ -1060,7 +1099,12 @@ export default function App() {
             className="send"
             type="submit"
             aria-label="Send question"
-            disabled={dictating || !draft.trim() || draft.length > 1200 || onlineUnavailable}
+            disabled={
+              dictating ||
+              !draft.trim() ||
+              draft.length > 1200 ||
+              (onlineUnavailable && !privateRequest(draft, false))
+            }
           >
             <ArrowUp />
           </button>
@@ -1287,6 +1331,18 @@ export default function App() {
                     </div>
                     <AnswerSources turn={t} />
                     <GuidePassage turn={t} />
+                    {i === turns.length - 1 &&
+                      !busy &&
+                      !privateRequest(t.question) &&
+                      /[0-9٠-٩۰-۹]\s*[:.：]\s*[0-9٠-٩۰-۹]/u.test(t.question) && (
+                        <RelatedBookPages
+                          question={t.question}
+                          open={(ref) => {
+                            setBookRef(ref)
+                            open('My offline books')
+                          }}
+                        />
+                      )}
                     <CreateDocument turn={t} />
                     <div className="actions">
                       <button
@@ -1341,7 +1397,11 @@ export default function App() {
                     {progress ? (
                       <ResearchProgress steps={progress} evidence={evidence} dev={dev} />
                     ) : (
-                      <p role="status">{offline.message || 'Answering on this device…'}</p>
+                      <p role="status">
+                        {privateRequest(busy) && offline.state !== 'running'
+                          ? 'Searching your books on this device…'
+                          : offline.message || 'Answering on this device…'}
+                      </p>
                     )}
                   </>
                 )}

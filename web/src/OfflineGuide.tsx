@@ -78,9 +78,26 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
           This saves space by avoiding a second copy. Keep the app open while the file is checked.
         </p>
         <p>
+          For E4B, try the 3.22 GB QAT UD-Q2_K_XL GGUF with <strong>Use from Files</strong>. It needs extra
+          working memory. If the app reloads, switch to a smaller model.
+        </p>
+        <p>
           Google also offers experimental WebGPU files ending in <strong>-gpu.litertlm</strong> or{' '}
           <strong>-web.litertlm</strong>. A browser can support WebGPU and still run out of memory for a large
           model.
+        </p>
+      </details>
+      <details>
+        <summary>Search your own books</summary>
+        <p>
+          Open <strong>My offline books</strong> and choose an Epignosis library from Files. You can search by
+          keyword immediately after import. An .e5pack also lets you download a separate multilingual search
+          model to find related passages across languages.
+        </p>
+        <p>
+          In CopticGPT Offline, type “Search my books for mercy” to read matching excerpts or “Ask my books
+          about mercy” to have your local model explain the first match. Without a chat model you’ll still get
+          the excerpts.
         </p>
       </details>
       <details>

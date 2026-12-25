@@ -24,7 +24,7 @@ Copy the non-secret settings you need from [the environment example](.env.exampl
 The [Tester preview](https://copticgpt-test.vercel.app) uses the reader interface intended for production. The [Dev preview](https://copticgpt-dev.vercel.app) shows diagnostics for the current request. Run `npm run stage` or `npm run stage -- --dev` on the Vercel project linked to personaldev99/copticgpt. Share the short addresses with readers. Each follows the latest verified deployment in its own stage.
 
 - **CopticGPT** answers everyday questions. **CopticAgent** can also make Word, PowerPoint and Excel files. **CopticDeepResearch** compares sources. All three decide when to use tools. Web search is optional.
-- **CopticGPT Offline** uses a downloaded model. Study guides are available without model setup.
+- **CopticGPT Offline** includes Scripture, patristic references, study guides, calendar and prayer tools. Install a model for local answers or import your own books for keyword and multilingual search. Voice controls are available separately.
 - Chat history and bookmarks stay on the device. Online questions go to external services that can retain data and use it for training. Settings controls optional follow-up context, restricted routing and personal provider access. The app sends no prior exchanges by default.
 - The default shared model is Nemotron 3.5 Super VL Free. The server checks current catalog prices, enforces zero-price routing and leaves output length to the provider. Free quota and timeouts still apply. Saved guides and source links are labeled when generation is unavailable.
 - Before public launch, verify device compatibility, content rights, a shared usage budget, reporting retention and distribution permissions. The per-process preview budget cannot enforce a monthly spending ceiling.
@@ -35,6 +35,8 @@ The [Tester preview](https://copticgpt-test.vercel.app) uses the reader interfac
 - [Research, deployment and QA reports](docs/RESEARCH.md)
 - [Prompt sources](docs/PROMPT.md)
 - [Offline models](docs/OFFLINE-MODELS.md)
+- [Search imported books offline](docs/OFFLINE-LIBRARY.md)
+- [Prepare a private library and desktop Chroma](docs/OFFLINE-CHROMA.md)
 - [Private catalog](docs/LIBRARY-MANIFEST.md)
 - [Provider options and budget](docs/FREE-PROVIDERS.md)
 - [Single-index search and private ingestion](docs/TADROS-INGEST.md)

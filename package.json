@@ -32,6 +32,7 @@
     "@langchain/langgraph": "^1.8.2",
     "@litert-lm/core": "0.21.0",
     "@neondatabase/serverless": "^1.2.2",
+    "@noble/hashes": "2.0.1",
     "@pinecone-database/pinecone": "^10.1.0",
     "@vercel/functions": "^4.0.8",
     "@wllama/wllama": "^4.1.0",

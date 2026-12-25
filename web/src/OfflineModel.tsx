@@ -96,6 +96,7 @@ export function OfflineModel() {
       <div role="status">{message}</div>
       {downloading ? (
         <>
+          <p>Keep this window open until setup finishes. Canceling discards the partial download.</p>
           <div className="offlineMeter">
             <progress max={1} value={progress || undefined} aria-label="Model download" />
             {progress > 0 && <span>{Math.round(progress * 100)}%</span>}

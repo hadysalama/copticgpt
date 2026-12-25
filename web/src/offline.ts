@@ -1,3 +1,14 @@
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import {
+  readModel,
+  saveModel,
+  removeModel,
+  restoreModel,
+  StorageFailure,
+  type Installation,
+  type Stored,
+} from './offlineStore.ts'
 import { runLiteRT, validateLiteRT, clearLiteRT } from './litert.ts'
 import { basePrompt } from './prompt.ts'
 import { useSyncExternalStore } from 'react'
@@ -8,14 +19,6 @@ import { findGuides, guides, type Turn } from './library.ts'
 import { offlineCatalog, type CatalogEntry } from './offlineCatalog.ts'
 
 const ready = 'Ready on this device. Offline questions stay here.'
-type Installation = {
-  model: Blob
-  hash: string
-  runtime?: Blob
-  version: string
-  imported?: boolean
-  lite?: boolean
-}
 type Active = { name: string; size: number; hash: string }
 let active: Active | undefined
 type Status = {
@@ -34,44 +37,8 @@ function update(state: Status['state'], message: string, progress = 0) {
   listeners.forEach((listener) => listener())
 }
 
-// Commit both blobs together. An interrupted download must never replace a working model.
-async function storage(action: 'read' | 'write' | 'delete', data?: Installation, signal?: AbortSignal) {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('copticgpt.offline', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('models')
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => resolve(request.result)
-  })
-  try {
-    signal?.throwIfAborted()
-    return await new Promise<Installation | undefined>((resolve, reject) => {
-      const transaction = db.transaction('models', action === 'read' ? 'readonly' : 'readwrite')
-      const store = transaction.objectStore('models')
-      // Retain the original key so upgrades recognize an existing Qwen installation.
-      const request =
-        action === 'read'
-          ? store.get('qwen')
-          : action === 'write'
-            ? store.put(data, 'qwen')
-            : store.delete('qwen')
-      const cancel = () => transaction.abort()
-      signal?.addEventListener('abort', cancel, { once: true })
-      transaction.oncomplete = () => {
-        signal?.removeEventListener('abort', cancel)
-        resolve(action === 'read' ? request.result : undefined)
-      }
-      transaction.onabort = () => {
-        signal?.removeEventListener('abort', cancel)
-        reject(transaction.error ?? signal?.reason)
-      }
-    })
-  } finally {
-    db.close()
-  }
-}
-
-function describe(data?: Installation): Active | undefined {
-  if (!data || !(data.model instanceof Blob) || !data.model.size) return
+function describe(data?: Stored): Active | undefined {
+  if (!data?.model?.size) return
   if (data.lite && data.imported) return { name: 'Imported LiteRT', hash: 'imported', size: data.model.size }
   if (!data.runtime?.size || data.version !== runtimeUrl) return
   const match = offlineCatalog.find((model) => model.hash === data.hash && model.size === data.model.size)
@@ -81,7 +48,7 @@ function describe(data?: Installation): Active | undefined {
 async function check() {
   checking = true
   try {
-    const data = await storage('read')
+    const data = await readModel()
     active = describe(data)
     if (active) update('ready', ready, 1)
     else update('missing', data ? 'Download the updated offline model to continue.' : '')
@@ -111,40 +78,97 @@ export function cancelDownload() {
 class SetupError extends Error {}
 
 async function runtimeFor(signal: AbortSignal) {
-  const current = await storage('read', undefined, signal)
+  const current = await readModel()
   if (current?.version === runtimeUrl && current.runtime?.size) return current.runtime
   const engine = await fetch(runtimeUrl, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' })
-  if (!engine.ok) throw Error()
+  if (!engine.ok) throw new SetupError('The offline runtime could not load. Reconnect and try again.')
   const runtime = new Blob([await engine.blob()], { type: 'application/wasm' })
   if (!WebAssembly.validate(await runtime.arrayBuffer()))
     throw new SetupError('This browser cannot run the model. You can still use the study guides.')
   return runtime
 }
 
-async function downloadModel(entry: CatalogEntry, signal: AbortSignal) {
-  const response = await fetch(
-    'https://huggingface.co/' + entry.repo + '/resolve/' + entry.revision + '/' + entry.file,
-    { signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' },
-  )
-  if (!response.ok || !response.body) throw new Error()
+async function* localBytes(model: Blob, signal: AbortSignal) {
+  const step = 4 * 1024 * 1024
+  for (let start = 0; start < model.size; start += step) {
+    signal.throwIfAborted()
+    yield new Uint8Array(await model.slice(start, start + step).arrayBuffer())
+    update('downloading', 'Saving your model…', Math.min(1, (start + step) / model.size))
+  }
+}
+
+async function* downloadModel(entry: CatalogEntry, signal: AbortSignal) {
+  const hash = sha256.create()
   let received = 0
-  const meter = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      received += chunk.byteLength
-      if (received > entry.size) throw new Error()
-      const progress = Math.floor((received / entry.size) * 100) / 100
-      if (progress !== status.progress) update('downloading', 'Downloading ' + entry.name + '…', progress)
-      controller.enqueue(chunk)
-    },
-  })
-  const model = await new Response(response.body.pipeThrough(meter)).blob()
+  // Restart only the network leg after a stalled or truncated transfer. Always
+  // resolve the pinned URL again so the host issues a fresh signed redirect.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    signal.throwIfAborted()
+    if (attempt) update('downloading', 'Reconnecting to Hugging Face…', received / entry.size)
+    const request = new AbortController()
+    const stop = () => request.abort()
+    signal.addEventListener('abort', stop, { once: true })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    try {
+      timer = setTimeout(stop, 30000)
+      const response = await fetch(
+        'https://huggingface.co/' + entry.repo + '/resolve/' + entry.revision + '/' + entry.file,
+        {
+          signal: request.signal,
+          credentials: 'omit',
+          cache: 'no-store',
+          referrerPolicy: 'no-referrer',
+          headers: received ? { Range: 'bytes=' + received + '-' } : undefined,
+        },
+      )
+      clearTimeout(timer)
+      if (!response.ok || !response.body || (received && response.status !== 206)) {
+        stop()
+        if (response.status === 429)
+          throw new SetupError('The model host is busy. Wait a few minutes and try again.')
+        if (response.status === 403 || response.status === 404)
+          throw new SetupError(
+            'This file is unavailable at the model host. Try another model or import a local file.',
+          )
+        throw Error()
+      }
+      reader = response.body.getReader()
+      while (true) {
+        signal.throwIfAborted()
+        timer = setTimeout(stop, 30000)
+        const { value, done } = await reader.read()
+        clearTimeout(timer)
+        if (done) break
+        received += value.byteLength
+        if (received > entry.size)
+          throw new SetupError(
+            'The downloaded file has an unexpected size. Try again or choose another model.',
+          )
+        hash.update(value)
+        const progress = Math.floor((received / entry.size) * 100) / 100
+        if (progress !== status.progress) update('downloading', 'Downloading ' + entry.name + '…', progress)
+        yield value
+      }
+      if (received === entry.size) break
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof SetupError) throw error
+    } finally {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', stop)
+      stop()
+      void reader?.cancel().catch(() => {})
+    }
+    if (attempt)
+      throw new SetupError(
+        'Download interrupted. Reconnect, keep this window open and try again. You can also import a local file.',
+      )
+  }
   signal.throwIfAborted()
-  if (model.size !== entry.size) throw new Error()
   update('downloading', 'Checking the download…', 1)
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await model.arrayBuffer()))
-  if (Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('') !== entry.hash)
-    throw new Error()
-  return model
+  if (received !== entry.size || bytesToHex(hash.digest()) !== entry.hash)
+    throw new SetupError('The file failed its integrity check. Download it again or choose another model.')
 }
 
 // The WASM runtime is always shipped with the app. A user file is only data.
@@ -216,11 +240,7 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
     if (local && !lite) await validateFile(choice)
     const runtime = lite ? undefined : await runtimeFor(signal)
     signal.throwIfAborted()
-    const model = local
-      ? choice.slice(0, choice.size, 'application/octet-stream')
-      : await downloadModel(entry!, signal)
     const data = {
-      model,
       lite,
       hash: entry?.hash ?? 'imported',
       imported: local,
@@ -228,6 +248,7 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
       version: runtimeUrl,
     }
     if (local) {
+      const model = choice.slice(0, choice.size, 'application/octet-stream')
       update('downloading', 'Checking model compatibility on this device…')
       if (lite) {
         try {
@@ -237,13 +258,17 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
             'LiteRT needs a compatible WebGPU browser, an installed app cache and a browser-ready .litertlm model. Connect for the first setup.',
           )
         }
-      } else await withEngine(data, signal, async () => {})
+      } else await withEngine({ ...data, model }, signal, async () => {})
     }
     signal.throwIfAborted()
-    update('downloading', 'Saving to this device…', 1)
-    await storage('write', data, signal)
+    const installed = await saveModel(
+      data,
+      local ? localBytes(choice, signal) : downloadModel(entry!, signal),
+      signal,
+      () => update('downloading', 'Saving to this device…', 1),
+    )
     if (!lite && active?.name === 'Imported LiteRT') await clearLiteRT().catch(() => {})
-    active = describe(data)
+    active = describe(installed)
     update('ready', ready, 1)
   } catch (error) {
     if (lite && active?.name !== 'Imported LiteRT') await clearLiteRT().catch(() => {})
@@ -253,7 +278,7 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
         : 'Download canceled.'
       : error instanceof DOMException && error.name === 'QuotaExceededError'
         ? 'Free some device storage and try again.'
-        : error instanceof SetupError
+        : error instanceof SetupError || error instanceof StorageFailure
           ? error.message
           : local
             ? 'Unable to load this GGUF. Check browser support, model format and available memory.'
@@ -269,7 +294,7 @@ export async function removeOffline() {
   if (checking || download || status.state === 'running') return
   update('running', 'Removing the offline model…')
   try {
-    await storage('delete')
+    await removeModel()
     await clearLiteRT().catch(() => {})
     active = undefined
     update('missing', 'Offline model removed.')
@@ -327,10 +352,11 @@ export async function runOffline(question: string, history: Turn[], signal: Abor
   if (question.length > 650) throw new Error('Shorten your offline question to 650 characters or less.')
   update('running', 'Loading the model on this device…')
   try {
-    const data = await storage('read')
-    active = describe(data)
+    const stored = await readModel()
+    active = describe(stored)
     const chosen = active
-    if (!data || !chosen) throw Error()
+    if (!stored || !chosen) throw Error()
+    const data = await restoreModel(stored, signal)
     const { messages, guide } = messagesFor(question, history, chosen.name.startsWith('Qwen'))
     if (data.lite) {
       update('running', 'Answering with LiteRT on this device…')

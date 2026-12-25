@@ -29,6 +29,10 @@ The app supplies one matching study guide and a short extract from the previous 
 
 ## Browser checks
 
+Keep the app open during setup. The downloader checks the file as it arrives and saves it in 4 MiB chunks so WebKit does not have to store a single large Blob. A stalled or interrupted transfer retries once from the last byte received. Canceling discards partial data. If the transfer fails twice, start a fresh download.
+
+After building the PWA, run `node tests/offline-download.cjs` using the [Playwright setup](ANDROID.md). Use `--webkit` for WebKit and `--live` for a real 105 MB SmolLM2 download. Alternatively, set `GGUF_FIXTURE` to a local copy of the pinned SmolLM2 file to exercise a successful resumed transfer. The full test reloads the app offline, generates an answer, checks that a failed replacement preserves the active model, and removes it.
+
 The Chromium 161 Linux ARM64 smoke test used real weights. The first Qwen run answered a short Sixth Hour question in English and Arabic with the network disabled. In the additional GGUF trial, Gemma 3 1B answered “Around noon” in approximately 47 seconds. The two smallest models produced unreliable answers during initial testing. The test also rejected a corrupted local file without losing the active model and accepted a valid imported GGUF across a reload. These are compatibility checks on one host. Apple hardware, mobile memory pressure, performance on other browsers, and theological accuracy still require review.
 
 ## Options for larger devices

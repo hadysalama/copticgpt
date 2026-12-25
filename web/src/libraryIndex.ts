@@ -13,7 +13,13 @@ export type LibraryInfo = {
   bytes: number
 }
 export type LibraryRow = { title: string; body: string; topics: string; locations: string[] }
-export type Match = { source: string; passage: string; url?: string; verse?: string }
+export type Match = {
+  source: string
+  passage: string
+  url?: string
+  verse?: string
+  edition?: 'chapter' | 'introduction' | 'reflection'
+}
 type Counts = Pick<LibraryInfo, 'records' | 'titles' | 'passages'>
 export class PackError extends Error {}
 export const problem = 'Choose an intact Epignosis library (.e5pack or .jsonl.gz).'

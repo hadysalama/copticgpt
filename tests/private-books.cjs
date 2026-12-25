@@ -1,4 +1,5 @@
 // Run after npm run build. Optional BOOK_PACK is the private 950-title snapshot.
+// Add --expanded when testing the separately verified four-edition supplement.
 // Optional SEMANTIC_FILES is a local mirror of the pinned search assets.
 // No user text, file names or model prompts are sent to a server.
 const express = require('express')
@@ -9,8 +10,10 @@ const { once } = require('node:events')
 const assert = require('node:assert/strict')
 const { semanticFiles } = require('../web/src/semanticCore.ts')
 const wk = process.argv.includes('--webkit')
-const mirror = process.env.SEMANTIC_FILES
 const full = process.env.BOOK_PACK
+const mirror = full?.endsWith('.e5pack') && process.env.SEMANTIC_FILES
+const expanded = process.argv.includes('--expanded')
+if (expanded) assert(full, 'Set BOOK_PACK to the expanded local snapshot')
 const archive = (count = 2, rows = count) => {
   const en = {
     title: 'Example English',
@@ -189,9 +192,9 @@ async function main() {
         clearInterval(progress)
       }
       const { meta, parts } = await summary()
-      assert.equal(meta.titles, 950)
-      assert.equal(meta.records, 53583)
-      assert.equal(meta.passages, 266004)
+      assert.equal(meta.titles, expanded ? 954 : 950)
+      assert.equal(meta.records, expanded ? 53988 : 53583)
+      assert.equal(meta.passages, expanded ? 268020 : 266004)
       assert.equal(meta.semantic, full.endsWith('.e5pack'))
       console.log(
         'Imported',
@@ -228,6 +231,26 @@ async function main() {
       await area.getByText('Keyword matches', { exact: true }).waitFor()
     }
     if (full) {
+      if (expanded) {
+        const headings = area.locator('.myBookAnswers details summary')
+        for (const [q, check, notice] of [
+          ['Malaty on Tobit 1:1', /Tobit .*p\. 28$/, /chapter commentary/],
+          ['تفسير طوبيا ١٤', /Tobit .*p\. 183$/, /بداية تفسير/],
+          ['تفسير يشوع بن سيراخ ٥١', /Sirach .*p\. 832$/, /بداية تفسير/],
+          ['Explain 3 Maccabees 1', /Introduction and Scripture · p\. 3$/, /introduction/],
+        ]) {
+          await query(q)
+          assert.equal(await headings.count(), 1)
+          assert.match(await headings.first().textContent(), check)
+          await area.getByText(notice).first().waitFor()
+        }
+        await query('Sirach 24:1')
+        assert.equal(await headings.count(), 2)
+        assert.match(await headings.nth(0).textContent(), /Sirach .*p\. 501$/)
+        assert.match(await headings.nth(1).textContent(), /Reflection on Sirach 24 .*p\. 1$/)
+        await width()
+        console.log('Arabic chapter openings, limited introduction and English meditation passed')
+      }
       for (const ref of ['ECF commentary on 1 John 5:16', '١ يوحنا ٥:١٦']) {
         await query(ref)
         const matches = area.locator('.myBookAnswers details')

@@ -2,6 +2,7 @@
 // Store each import under a new id and swap the pointer after full verification.
 import { deflateSync, inflateSync } from 'fflate'
 import { modernNotes } from './commentary.ts'
+import { editionTitles } from './commentaryPages.ts'
 import { fatherEdition } from './fatherEditions.ts'
 import {
   type LibraryInfo,
@@ -115,7 +116,10 @@ async function stage(db: IDBDatabase, file: File, id: string): Promise<LibraryIn
     }
     await flush()
   }
-  const reviewedTitles = new Set(modernNotes.map((note) => note.source.replace(/ · p\. \d+$/, '')))
+  const reviewedTitles = new Set([
+    ...modernNotes.map((note) => note.source.replace(/ · p\. \d+$/, '')),
+    ...editionTitles,
+  ])
   const encoder = new TextEncoder()
   let index = new LocalIndex()
   let block: LibraryRow[] = []

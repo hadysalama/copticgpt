@@ -4,6 +4,7 @@ import type { LibraryInfo, Match } from './libraryIndex.ts'
 import type { Turn } from './library.ts'
 import { openedLibrary, type LibraryOffer } from './mobileFiles.ts'
 import { offlineCommentaries } from './offlineFathers.ts'
+import { chapterPages } from './commentaryPages.ts'
 import { bibleLanguage, findReference } from './offlineStudy.ts'
 import { semanticReady, encodeQuestion, releaseSemantic } from './semantic.ts'
 
@@ -129,11 +130,39 @@ function pageNote(ar: boolean) {
     ? 'هذه صفحات من مكتبتك تشير إلى الآية. قد تكون بعض الإحالات في الحواشي.'
     : 'These pages in your library refer to the passage. Some references may be in footnotes.'
 }
+function editionNote(matches: Match[], ar: boolean) {
+  const notes = []
+  if (matches.some((m) => m.edition === 'chapter'))
+    notes.push(
+      ar
+        ? 'هذه بداية تفسير الأصحاح في نسختك. قد يأتي شرح الآية في صفحة لاحقة.'
+        : 'The chapter commentary starts on this page in your edition. Discussion of a particular verse may come later.',
+    )
+  if (matches.some((m) => m.edition === 'introduction'))
+    notes.push(
+      ar ? 'الصفحة المختارة من مقدمة السفر.' : 'The selected introduction covers the book as a whole.',
+    )
+  if (matches.some((m) => m.edition === 'reflection'))
+    notes.push(
+      ar
+        ? 'النص الإنجليزي تأمل قصير في سيراخ ٢٤.'
+        : 'The English selection is a short reflection on Sirach 24.',
+    )
+  return notes.join(' ')
+}
 export async function searchBooks(query: string, signal: AbortSignal, byMeaning = true): Promise<BookResult> {
   const info = snapshot.info ?? (await action({ op: 'info' }, signal)).info
   if (!info) throw new Error('Open Offline tools and import a library file first.')
   if (!query.trim() || query.length > 1000)
     throw new Error('Enter a short phrase or question to search your books.')
+  // A chapter opening is distinct from a verse citation. Only the edition
+  // with a checked title and page map can supply the local text.
+  const chapters = chapterPages(query)
+  if (chapters.length) {
+    const { matches = [] } = await action({ op: 'pages', id: info.id, refs: chapters }, signal)
+    if (matches.length)
+      return { matches, byMeaning: false, notice: editionNote(matches, /[\u0621-\u064a]/.test(query)) }
+  }
   // Numeric chapter and verse tokens alone are poor search terms. Prefer the
   // verified bibliography, without running an embedding model for a citation.
   if (/[0-9٠-٩۰-۹]\s*[:.：]\s*[0-9٠-٩۰-۹]/u.test(query)) {
@@ -168,24 +197,27 @@ export async function searchBooks(query: string, signal: AbortSignal, byMeaning 
 export function bookTurn(query: string, matches: Match[], byMeaning: boolean): Turn {
   const ar = /[\u0621-\u064a]/.test(query)
   const references = !!matches[0]?.verse
+  const edition = editionNote(matches, ar)
   return {
     kind: 'Offline',
-    model: references
-      ? matches.some((m) => m.source.startsWith('Fr. '))
-        ? 'Commentaries'
-        : 'Church Fathers'
-      : byMeaning
-        ? 'Local semantic search'
-        : 'Local book search',
+    model: edition
+      ? 'From your library'
+      : references
+        ? matches.some((m) => m.source.startsWith('Fr. '))
+          ? 'Commentaries'
+          : 'Church Fathers'
+        : byMeaning
+          ? 'Local semantic search'
+          : 'Local book search',
     question: query,
     answer: matches.length
-      ? (references ? pageNote(ar) + '\n\n' : '') +
+      ? (edition ? edition + '\n\n' : references ? pageNote(ar) + '\n\n' : '') +
         matches.map(({ passage }, i) => passage + ' [' + (i + 1) + ']').join('\n\n')
       : ar
         ? 'لم أجد هذه الكلمات في مكتبتك. جرّب عبارة أقصر.'
         : 'No matching passages in your imported library. Try a shorter phrase.',
     sources: matches.map((m) => m.source),
-    links: references ? matches.map((m) => m.url ?? null) : undefined,
+    links: references || edition ? matches.map((m) => m.url ?? null) : undefined,
   }
 }
 

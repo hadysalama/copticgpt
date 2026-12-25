@@ -51,3 +51,9 @@ node tests/private-books.cjs --webkit
 Use the [Playwright setup](ANDROID.md) for the browser checks. The default tests use synthetic records and exercise failed replacements, cancellation, search, reload, saving to chat and removal. Set `BOOK_PACK` to the original private 950-title snapshot for the full checks. Set `SEMANTIC_FILES` to a local directory with the [pinned assets](../web/src/semanticCore.ts) in their original subdirectories to test the multilingual download and a disconnected search with the E5 file.
 
 The separate edition audit reads only titles and locations. On this snapshot it joined all 82,974 indexed patristic citations, including 16 for 1 John 5:16, and the three reviewed modern pages. This verifies the page mapping. It does not establish the completeness of the patristic corpus or the accuracy of an interpretation.
+
+For the optional private four-edition supplement, point `BOOK_PACK` at the expanded archive and
+add `--expanded` to each browser command. These checks expect 954 titles and 268,020 passages.
+They also check that a chapter opening, an introduction and a short reflection appear under their
+own labels. The original 950-title library remains supported. Importing an expanded archive replaces
+the previous local library only after the new one passes validation.

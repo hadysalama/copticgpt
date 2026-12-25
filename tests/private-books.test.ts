@@ -28,6 +28,28 @@ const en = {
 }
 const ar = { title: 'مثال', body: 'الصَّلَاة بداية الطريق.', locations: ['section 30'], topics: 'الصلاة' }
 const counts = { records: 2, titles: 2, passages: 3 }
+test('a chapter opening, introduction or reflection is not labelled as a direct verse quotation', () => {
+  const match = {
+    source: 'Study · p. 5',
+    passage: 'Text from an imported book.',
+    url: 'https://example.org/study',
+  }
+  const turn = bookTurn(
+    'Malaty on Sirach 24',
+    [
+      { ...match, edition: 'chapter' },
+      { ...match, edition: 'reflection', source: 'Meditation · p. 1' },
+    ],
+    false,
+  )
+  assert.match(turn.answer, /may come later/)
+  assert.match(turn.answer, /short reflection/)
+  assert.doesNotMatch(turn.answer, /footnotes/)
+  assert.equal(turn.links?.[0], match.url)
+  const intro = bookTurn('مقدمة المكابيين الثالث', [{ ...match, edition: 'introduction' }], false)
+  assert.match(intro.answer, /مقدمة السفر/)
+  assert.equal(intro.model, 'From your library')
+})
 const raw = [{ format: 'epignosis-library-v1', ...counts }, en, ar].map((x) => JSON.stringify(x)).join('\n')
 const compressed = gzipSync(raw)
 const vector = new Int8Array(384 * 2)

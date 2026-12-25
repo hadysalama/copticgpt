@@ -135,10 +135,11 @@ function useStored<T>(key: string, fallback: T) {
 }
 
 export default function App() {
-  const [chats, setChats] = useState<Chat[]>(() => read('chats', []))
-  const [keep, setKeep] = useStored('history', true)
+  const [keep, setKeep] = useState(() => read('history', true))
+  const [chats, setChats] = useState<Chat[]>(() => (keep ? read('chats', []) : []))
+  const [cleared, setCleared] = useState(() => read('cleared', ''))
   const [includeHistory, setIncludeHistory] = useState(false)
-  const [saved, setSaved] = useStored<Turn[]>('saved', [])
+  const [saved, setSaved] = useState<Turn[]>(() => read('saved', []))
   const [replyLanguage, setReplyLanguage] = useStored('language', '')
   const [dark, setDark] = useStored('dark', false)
   const [large, setLarge] = useStored('large', false)
@@ -287,13 +288,67 @@ export default function App() {
     }
   }, [])
   useEffect(() => {
+    function disconnected() {
+      setConnection('unavailable')
+      // Retire any in-flight status check, including its scheduled retry.
+      retry((n) => n + 1)
+      if (local) return
+      setMode('offline')
+      setIncludeHistory(false)
+      setWeb(false)
+      if (busy && progress) {
+        cancel()
+        setDraft(busy)
+        if (evidence?.sources.length)
+          add({ ...evidence, answer: 'Connection lost. Here are the sources found so far.' })
+        else setEvidence(evidence)
+      }
+      setError('Connection lost. You can continue offline or choose an online mode after reconnecting.')
+    }
+    window.addEventListener('offline', disconnected)
+    return () => window.removeEventListener('offline', disconnected)
+  }, [local, busy, progress, evidence])
+  // Persist only local actions. Echoing storage events back into storage can
+  // restore cleared history or write another tab's private session to disk.
+  function store(key: string, value?: unknown) {
     try {
-      if (keep) localStorage.setItem('coptic.chats', JSON.stringify(chats))
-      else localStorage.removeItem('coptic.chats')
+      if (value === undefined) localStorage.removeItem('coptic.' + key)
+      else localStorage.setItem('coptic.' + key, JSON.stringify(value))
     } catch {
       notify('Could not save history on this device.')
     }
-  }, [chats, keep])
+  }
+  function changeHistory(enabled: boolean) {
+    setKeep(enabled)
+    store('history', enabled)
+    store('chats', enabled ? chats : undefined)
+  }
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      const key = event.key
+      if (key === 'coptic.saved' || !key) setSaved(read('saved', []))
+      if (key === 'coptic.cleared' || !key) {
+        setCleared(read('cleared', ''))
+        if (!keep) return
+        cancel()
+        setCurrent('')
+        setIncludeHistory(false)
+        setChats(read('chats', []))
+        close()
+      }
+      if (key === 'coptic.history' && !read('history', true)) setKeep(false)
+      if (key === 'coptic.chats' && keep && read('history', true)) {
+        const next = read<Chat[]>('chats', [])
+        if (current && !next.some((c) => c.id === current)) {
+          cancel()
+          setCurrent('')
+        }
+        setChats(next)
+      }
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [keep, current, panel, incoming])
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     document.documentElement.classList.toggle('large', large)
@@ -425,13 +480,20 @@ export default function App() {
     close()
   }
   function add(turn: Turn, previous = chat) {
+    // Even before a queued storage event runs, a response from an earlier
+    // session cannot put a cleared conversation back on the device.
+    if (keep && cleared !== read('cleared', cleared)) return
+    const persist = keep && read('history', true)
+    const latest = persist ? read('chats', chats) : chats
     const id = previous?.id ?? newId()
-    setChats((old) =>
-      [{ id, turns: [...(previous?.turns ?? []), turn].slice(-30) }, ...old.filter((c) => c.id !== id)].slice(
-        0,
-        50,
-      ),
-    )
+    const existing = latest.find((c) => c.id === id)
+    if (persist && previous?.turns.length && !existing) return
+    const updated = [
+      { id, turns: [...(existing?.turns ?? previous?.turns ?? []), turn].slice(-30) },
+      ...latest.filter((c) => c.id !== id),
+    ].slice(0, 50)
+    setChats(updated)
+    if (persist) store('chats', updated)
     setCurrent(id)
   }
   function showGuide(g: Guide) {
@@ -638,8 +700,11 @@ export default function App() {
     }
   }
   function bookmark(turn: Turn) {
-    const marked = saved.some((t) => sameTurn(t, turn))
-    setSaved(marked ? saved.filter((t) => !sameTurn(t, turn)) : [turn, ...saved].slice(0, 100))
+    const latest = read('saved', saved)
+    const marked = latest.some((t) => sameTurn(t, turn))
+    const updated = marked ? latest.filter((t) => !sameTurn(t, turn)) : [turn, ...latest].slice(0, 100)
+    setSaved(updated)
+    store('saved', updated)
     notify(marked ? 'Removed from saved' : 'Saved on this device')
   }
   function shareAnswer(turn: Turn) {
@@ -926,7 +991,7 @@ export default function App() {
               [
                 ['Dark mode', dark, setDark],
                 ['Larger text', large, setLarge],
-                ['Keep chat history on this device', keep, setKeep],
+                ['Keep chat history on this device', keep, changeHistory],
               ] as const
             ).map(([label, on, toggle]) => (
               <button className="row" key={label} role="switch" aria-checked={on} onClick={() => toggle(!on)}>
@@ -961,6 +1026,11 @@ export default function App() {
                 setChats([])
                 setSaved([])
                 setIncludeHistory(false)
+                const stamp = newId()
+                setCleared(stamp)
+                store('chats')
+                store('saved')
+                store('cleared', stamp)
               }}
             >
               Clear chats and bookmarks
@@ -1000,7 +1070,7 @@ export default function App() {
         return (
           <ChooseMode
             mode={mode}
-            status={status}
+            status={connection === 'ready' ? status : { ...status, model: null }}
             select={(value) => {
               if (value !== mode) {
                 setWeb(false)
@@ -1273,7 +1343,10 @@ export default function App() {
                   aria-label="Delete chat"
                   onClick={() => {
                     if (c.id === current) go('')
-                    setChats(chats.filter((v) => v.id !== c.id))
+                    const persist = keep && read('history', true)
+                    const updated = (persist ? read('chats', chats) : chats).filter((v) => v.id !== c.id)
+                    setChats(updated)
+                    if (persist) store('chats', updated)
                   }}
                 >
                   <Trash2 />
@@ -1470,7 +1543,8 @@ export default function App() {
                     {i === turns.length - 1 && !busy && (
                       <div className="related">
                         {t.related?.map((id) => {
-                          const g = guides.find((item) => item.id === id)!
+                          const g = guides.find((item) => item.id === id)
+                          if (!g) return null
                           return (
                             <button key={id} onClick={() => add(localAnswer(g.question))}>
                               {g.question}

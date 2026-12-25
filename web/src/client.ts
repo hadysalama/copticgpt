@@ -1,6 +1,7 @@
 import type { ReasoningMenu } from './reasoning.ts'
 import { Capacitor } from '@capacitor/core'
 import { Share } from '@capacitor/share'
+import * as z from 'zod/mini'
 import type { Turn } from './library.ts'
 import { plainAnswer, shareFragment } from './sharing.ts'
 
@@ -33,6 +34,41 @@ export type Status = {
 export const native = Capacitor.isNativePlatform()
 type Progress = (status: string) => void
 type ResearchUpdate = (update: Pick<Turn, 'requestId'> | Pick<Turn, 'sources' | 'links'>) => void
+
+// Both JSON and the last NDJSON event cross the same boundary. A partial or
+// incompatible response must never reach a provider, the renderer or saved chats.
+const optionalText = z.optional(z.string())
+const optionalNumber = z.optional(z.number())
+const answerSchema = z.object({
+  kind: z.enum(['AI', 'Search', 'Help', 'Guide']),
+  question: z.string(),
+  answer: z.string(),
+  sources: z.array(z.string()),
+  links: z.optional(z.array(z.nullable(z.string()))),
+  readings: z.optional(z.array(z.object({ source: z.string(), text: z.string(), url: optionalText }))),
+  requestId: z.optional(z.string().check(z.regex(/^[a-z0-9_-]{1,100}$/i))),
+  consent: optionalText,
+  model: optionalText,
+  tools: z.optional(z.array(z.string())),
+  related: z.optional(z.array(z.string())),
+  debug: z.optional(
+    z.object({
+      model: z.string(),
+      elapsed: z.number(),
+      issue: optionalText,
+      effort: optionalText,
+      steps: z.array(z.object({ stage: z.string(), ms: z.number(), count: optionalNumber })),
+      usage: z.optional(
+        z.object({
+          input: optionalNumber,
+          output: optionalNumber,
+          reasoning: optionalNumber,
+          cost: optionalNumber,
+        }),
+      ),
+    }),
+  ),
+})
 
 async function readProgress<T>(res: Response, onProgress?: Progress, onUpdate?: ResearchUpdate): Promise<T> {
   const reader = res.body?.getReader()
@@ -105,9 +141,20 @@ export async function request<T>(
   })
   if (res.status === 429) throw new Error('The request limit has been reached. Please try again later.')
   if (!res.ok) throw new Error('Could not reach Epignosis. Try the on-device study guides.')
-  if (res.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/x-ndjson')
-    return readProgress<T>(res, onProgress, onUpdate)
-  return res.status === 204 ? (undefined as T) : await res.json()
+  const stream =
+    res.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/x-ndjson'
+  const result: unknown = stream
+    ? await readProgress(res, onProgress, onUpdate)
+    : res.status === 204
+      ? undefined
+      : await res.json().catch(() => {
+          throw new Error('The response was interrupted. Please try again.')
+        })
+  if (path !== 'ask') return result as T
+  const reply = answerSchema.safeParse(result)
+  if (!reply.success || !reply.data.question.trim() || (!reply.data.answer.trim() && !reply.data.readings))
+    throw new Error('The response was interrupted. Please try again.')
+  return reply.data as T
 }
 
 export function localDate(date = new Date()) {

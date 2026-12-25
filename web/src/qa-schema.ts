@@ -12,6 +12,7 @@ export const actions = [
   'close',
   'settings',
   'about',
+  'companions',
   'mode_picker',
   'mode',
   'web_on',

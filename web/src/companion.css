@@ -1,0 +1,113 @@
+.companionGuide {
+  line-height: 1.5;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.companionGuide strong,
+.companionGuide summary {
+  color: var(--ink);
+  font-weight: 650;
+}
+.companionGuide button {
+  color: var(--accent);
+  min-height: 44px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  gap: 6px;
+}
+.companionGuide a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.companionGuide a svg {
+  width: 0.86em;
+  height: 0.86em;
+}
+.companionPlatforms {
+  display: flex;
+  background: var(--shade);
+  border-radius: 14px;
+  padding: 4px;
+}
+.companionPlatforms button {
+  flex: 1;
+  border-radius: 11px;
+  transition: none;
+}
+.companionPlatforms button[aria-pressed='true'] {
+  color: white;
+  background: var(--blue);
+  box-shadow: var(--shadow);
+}
+.companionGuide ol {
+  padding-inline-start: 1.35em;
+}
+.companionGuide li + li {
+  margin-top: 0.65em;
+}
+.companionGuide li::marker {
+  color: var(--accent);
+  font-weight: 650;
+}
+.companionGuide .companionHint {
+  color: var(--faded);
+  font-size: 0.89rem;
+  margin: 0 0 10px;
+}
+.companionGuide details {
+  border-bottom: 1px solid var(--line);
+}
+.companionGuide summary {
+  cursor: pointer;
+  padding: 11px 0;
+}
+.companionGuide summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.companionDownloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.companionDownloads button {
+  background: var(--shade);
+  border-radius: 12px;
+  padding: 0 10px;
+  flex: 1 1 max-content;
+}
+.companionGuide details .companionDownloads {
+  margin: 0 0 16px;
+}
+.companionDownloads textarea {
+  width: 100%;
+  height: 8em;
+  padding: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.companionExample {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 2px 14px 14px;
+  font-size: 0.91rem;
+  margin-bottom: 10px;
+}
+.companionExample > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  color: var(--ink);
+}
+.companionExample > div:last-child {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.companionExample code {
+  white-space: pre-wrap;
+}

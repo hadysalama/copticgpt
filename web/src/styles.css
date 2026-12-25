@@ -332,6 +332,20 @@ h4,
   margin-top: 19px;
   padding-top: 11px;
 }
+.guideLink {
+  height: auto;
+  padding-block: 10px;
+  line-height: 1.4;
+  text-align: left;
+}
+.guideLink svg,
+.dialogContent > header .icon {
+  flex-shrink: 0;
+}
+.dialogContent > header h2 {
+  min-width: 0;
+  text-wrap: balance;
+}
 main {
   flex: 1;
   min-width: 0;
@@ -444,6 +458,8 @@ h1 {
   letter-spacing: -0.042em;
 }
 .intro {
+  text-wrap: balance;
+  max-width: 49ch;
   font-size: 1.075rem;
   color: var(--faded);
   margin: 10px auto 0;

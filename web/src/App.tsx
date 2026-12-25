@@ -42,6 +42,7 @@ import {
   type Mode,
   type Status,
 } from './client.ts'
+import { CompanionGuide } from './CompanionGuide.tsx'
 import { OfflineModel } from './OfflineModel.tsx'
 import { completeWithProvider, type Prepared, useProvider } from './provider.ts'
 import { InstallApp } from './InstallApp.tsx'
@@ -81,7 +82,9 @@ const sameTurn = (a: Turn, b: Turn) =>
   a.sources.length === b.sources.length &&
   a.sources.every((source, i) => source === b.sources[i] && a.links?.[i] === b.links?.[i])
 type Chat = { id: string; turns: Turn[] }
+const companionTitle = 'How to use CopticGPT inside ChatGPT & Claude'
 type Panel =
+  | typeof companionTitle
   | 'Study library'
   | 'Search chats'
   | 'Saved answers'
@@ -293,6 +296,7 @@ export default function App() {
             'Search chats': 'chats',
             'Saved answers': 'saved',
             Settings: 'settings',
+            [companionTitle]: 'companions',
             'About & privacy': 'about',
             Today: 'today',
             'Choose a mode': 'mode_picker',
@@ -736,6 +740,9 @@ export default function App() {
                 ? 'Up to 50 chats are stored in plain text on this device. History stays local unless you explicitly include earlier messages.'
                 : 'Your chats disappear on reload. Bookmarked answers stay on this device.'}
             </p>
+            <button className="row guideLink" onClick={() => open(companionTitle)}>
+              <CircleHelp /> <span>{companionTitle}</span>
+            </button>
             <button className="row" onClick={() => open('About & privacy')}>
               <CircleHelp /> About & privacy
             </button>
@@ -762,6 +769,8 @@ export default function App() {
             </button>
           </>
         )
+      case companionTitle:
+        return <CompanionGuide />
       case 'About & privacy':
         return (
           <>
@@ -1036,6 +1045,9 @@ export default function App() {
         </section>
         <Reflection item={reflection} open={() => showGuide(detail)} />
         <nav className="last">
+          <button className="guideLink" onClick={() => open(companionTitle)}>
+            <CircleHelp /> <span>{companionTitle}</span>
+          </button>
           <button onClick={() => open('Settings')}>
             <Settings /> Settings
           </button>
@@ -1084,7 +1096,7 @@ export default function App() {
                 <span />
               </div>
               <h1>Peace be with you</h1>
-              <p className="intro">Your companion for exploring the Coptic Orthodox faith.</p>
+              <p className="intro">An AI Coptic Servant here to help you on your journey in the Coptic Orthodox Faith.</p>
               {composer}
               {privacy}
               {error && (

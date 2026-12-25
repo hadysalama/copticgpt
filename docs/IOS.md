@@ -4,9 +4,25 @@ The native app bundles the web interface in Capacitor and adds iOS document hand
 
 ## Build the native app
 
-Use an Apple Silicon Mac with Xcode 26 or newer, a matching iOS Simulator runtime and Node.js 24. The Xcode target supports iOS 15.4 and later. Use iOS 16.4 or newer for features that rely on Compression Streams. See the [Capacitor setup guide](https://capacitorjs.com/docs/v8/getting-started/environment-setup) and [Apple’s Xcode requirements](https://developer.apple.com/support/xcode/).
+Use an Apple Silicon Mac with Xcode 26 or newer, a matching iOS Simulator runtime and Node.js 24. The Xcode target supports iOS 15.4 and later. Use iOS 16.4 or newer for WebAssembly SIMD features such as neural dictation. Earlier versions use a bundled decoder for compressed libraries and shared answers. See the [Capacitor setup guide](https://capacitorjs.com/docs/v8/getting-started/environment-setup) and [Apple’s Xcode requirements](https://developer.apple.com/support/xcode/).
 
-From the repository root, build an unsigned Simulator app with the public Epignosis test origin.
+### One-command Simulator check
+
+Use a native arm64 terminal with full Xcode selected, npm and Python 3.9 or newer. From the repository root, run the following command on the branch you want to test.
+
+```sh
+./scripts/ios-simulator.sh
+```
+
+The script builds an unsigned Debug app against the public [Epignosis test service](https://copticgpt-test.vercel.app/). It works in a temporary directory, installs dependencies from `package-lock.json`, runs the mobile and voice tests, rebuilds the web assets and syncs Capacitor. The temporary Swift package lock pins Capacitor and LiteRT-LM. Allow internet access for package and verified runtime downloads. No API keys, Apple account, signing certificate, GitHub workflow or change to the default branch is required.
+
+The script checks the app ID, Simulator platform, arm64 binaries and embedded framework. It runs `scripts/verify-mobile.py` against the packaged assets before saving a new `ios/App/output/Tester.*/ios-simulator.zip`. The archive contains a Simulator app. Physical iPhone installs need a separate signed build.
+
+To install and open the verified app, start an iPhone or iPad Simulator first and run `./scripts/ios-simulator.sh --launch`. This replaces any existing CopticGPT app on that Simulator and restarts it. If several simulators are running, use `xcrun simctl list devices booted` and pass the chosen device ID after `--launch`. The script never boots or erases a simulator. Without `--launch`, it leaves all simulators alone.
+
+### Manual Xcode build
+
+To inspect or debug the project directly in your working copy, run these commands from the repository root.
 
 ```sh
 npm ci
@@ -52,6 +68,8 @@ Safari and the Home Screen app maintain separate local data. [WebKit explains](h
 
 ## Verification record
 
+The Simulator script was exercised on Linux with existing npm dependencies, a local runtime mirror and stand-ins for the Apple commands. The mobile and voice tests, web build, Capacitor sync and archive checker ran against real app assets. The harness covered build-only mode, automatic and explicit simulator selection, an old Xcode version, unavailable or ambiguous devices, an incorrect platform and a modified web asset. A Mac is still required to verify clean dependency installation, Xcode linkage, signing behavior and launch.
+
 Native checks on Linux validated Swift syntax, Xcode source and package references, the document type and microphone declaration, both storyboard XML files and the export names and MIME types shared with TypeScript. The published iOS framework archive matched the package SHA-256. Mach-O inspection confirmed the arm64 slices, target platforms, deployment versions and dynamic dependencies. Xcode compilation, framework embedding, runtime imports, read-aloud controls, microphone permission flows, model inference and device memory limits still require native testing.
 
 On December 25, 2026, a local production build passed four Chromium 161 touch simulations on Linux ARM64. The test used a local status fixture and simulated Apple user agents and standalone flags.
@@ -79,7 +97,7 @@ Run this list in Safari and again from the Home Screen. Record the hardware, OS,
 
 ### Browser differences
 
-The JavaScript compilation target alone cannot guarantee support for every browser API. [Safari 16.4 introduced Compression Streams](https://webkit.org/blog/13966/webkit-features-in-safari-16-4/), used to open compressed share links. Send plain text if a recipient cannot decode a link. Custom-provider requests use an AbortController for cancellation. Test older devices for graceful failure. WebAssembly, memory and storage availability vary independently.
+The JavaScript compilation target alone cannot guarantee support for every browser API. [Safari 16.4 introduced Compression Streams](https://webkit.org/blog/13966/webkit-features-in-safari-16-4/). Earlier web views read compressed links with the same fallback decoder used for private libraries and create uncompressed links. Custom-provider requests use an AbortController for cancellation. Test older devices for graceful failure. WebAssembly, memory and storage availability vary independently.
 
 ## Optional future Apple integrations
 

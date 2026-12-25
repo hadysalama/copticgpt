@@ -29,7 +29,7 @@ python3 ../scripts/verify-mobile.py app/build/outputs/apk/debug/app-debug.apk --
 
 The APK is in `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-**[iOS Simulator](IOS.md)** requires Apple Silicon for the pinned LiteRT-LM framework. The minimum deployment target is iOS 15.4. Use iOS 16.4 or later for SIMD and Compression Streams.
+**[iOS Simulator](IOS.md)** requires Apple Silicon for the pinned LiteRT-LM framework. The minimum deployment target is iOS 15.4. Use iOS 16.4 or later for SIMD features such as neural voice models. Book imports and shared answers have a streaming gzip fallback for older web views.
 
 ```sh
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \

@@ -30,19 +30,26 @@ for (const path of ['/apple-touch-icon.png', '/cross.png', ...manifest.icons.map
 }
 const worker = readFileSync('scripts/worker.js', 'utf8')
 const voiceAssets = JSON.parse(readFileSync('web/src/voiceAssets.json', 'utf8'))
-const voiceFiles = JSON.stringify(
-  Object.fromEntries(
-    voiceAssets.map(({ path, size, hash }) => ['/runtime/voice-v1/' + path, { size, hash }]),
-  ),
-)
-const version = createHash('sha256').update(worker)
-version.update(voiceFiles)
+const semanticAssets = [
+  ...voiceAssets.filter((asset) => asset.pack === 'runtime'),
+  ...JSON.parse(readFileSync('web/src/semanticAssets.json', 'utf8')),
+]
+const fileMap = (directory, files) =>
+  JSON.stringify(
+    Object.fromEntries(
+      files.map(({ path, size, hash }) => ['/runtime/' + directory + '/' + path, { size, hash }]),
+    ),
+  )
+const voiceFiles = fileMap('voice-v1', voiceAssets)
+const semanticFiles = fileMap('semantic-v1', semanticAssets)
+const version = createHash('sha256').update(worker).update(voiceFiles).update(semanticFiles)
 for (const path of entries) version.update(path).update(readFileSync('dist' + path))
 writeFileSync(
   'dist/sw.js',
   `const assets = ${JSON.stringify(entries)}
 const entry = ${JSON.stringify(entry)}
 const voiceFiles = ${voiceFiles}
+const semanticFiles = ${semanticFiles}
 const cacheId = 'coptic-${version.digest('hex').slice(0, 16)}'
 ` + worker,
 )

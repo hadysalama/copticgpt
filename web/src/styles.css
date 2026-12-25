@@ -26,6 +26,7 @@
   --text: #233755;
   --faded: #56657c;
   --accent: #0b4da5;
+  --caret: #0055be;
   --blue: #074aa3;
   --line: #e4dfd5;
   --border: #d5dae3;
@@ -53,6 +54,7 @@
   --text: #ecf3ff;
   --faded: #b1c5de;
   --accent: #8cc4ff;
+  --caret: #ffd05b;
   --blue: #075cc4;
   --line: #293f62;
   --border: #415d84;
@@ -71,6 +73,12 @@ input,
 textarea {
   color: inherit;
   font: inherit;
+}
+textarea,
+input:not([type='checkbox'], [type='radio'], [type='file']) {
+  cursor: text;
+  caret-color: var(--caret);
+  caret-animation: manual;
 }
 button {
   background: none;
@@ -442,6 +450,7 @@ h1 {
   line-height: 1.45;
 }
 .composer {
+  cursor: text;
   border: 1px solid var(--border);
   border-radius: 23px;
   box-shadow: var(--shadow);
@@ -453,27 +462,39 @@ h1 {
     box-shadow 0.15s;
 }
 .composer:focus-within {
-  border-color: #5580bb;
+  border-color: var(--accent);
   box-shadow:
-    0 0 0 3px #265ba410,
+    0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent),
     var(--shadow);
 }
 textarea {
+  field-sizing: content;
+  max-height: 145px;
+  text-align: start;
   display: block;
   resize: none;
   border: 0;
   outline: 0;
   background: transparent;
-  padding: 0 3px;
+  padding: 2px 4px;
   width: 100%;
   font-size: 1.075rem;
   line-height: 1.5;
-  min-height: 43px;
+  min-height: 44px;
 }
 textarea::placeholder,
 input::placeholder {
   color: var(--faded);
   opacity: 0.9;
+}
+textarea:focus::placeholder {
+  opacity: 0;
+}
+@media (forced-colors: active) {
+  textarea,
+  input {
+    caret-color: CanvasText;
+  }
 }
 .tools {
   display: flex;
@@ -897,7 +918,7 @@ article h3 small {
   padding-top: 15px;
 }
 .dock textarea {
-  min-height: 28px;
+  min-height: 44px;
 }
 .footnote {
   color: var(--faded);
@@ -1308,8 +1329,7 @@ dialog::backdrop,
     border-radius: 19px;
   }
   textarea {
-    min-height: 36px;
-    font-size: 1rem;
+    font-size: max(16px, 1rem);
   }
   .tools {
     margin-top: 6px;

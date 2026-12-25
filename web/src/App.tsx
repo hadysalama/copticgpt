@@ -1,5 +1,6 @@
 import { qa, qaMode, draftEdit, resetDraft } from './qa.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { App as MobileApp } from '@capacitor/app'
 import {
   ArrowUp,
@@ -246,11 +247,13 @@ export default function App() {
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
   }, [busy, current, turns.length])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = input.current
-    if (box) {
+    if (box && !CSS.supports('field-sizing: content')) {
+      const position = box.scrollTop
       box.style.height = 'auto'
       box.style.height = Math.min(145, box.scrollHeight) + 'px'
+      box.scrollTop = box.selectionEnd === box.value.length ? box.scrollHeight : position
     }
   }, [draft, home])
   useEffect(() => {
@@ -833,6 +836,13 @@ export default function App() {
   const composer = (
     <form
       className="composer"
+      onClick={(event) => {
+        // Include the surrounding padding in the target, without stealing
+        // native selection gestures or clicks on the controls below.
+        if (event.target === event.currentTarget || (event.target as Element).matches('.tools')) {
+          input.current?.focus()
+        }
+      }}
       onSubmit={(e) => {
         e.preventDefault()
         void ask(draft)
@@ -981,7 +991,8 @@ export default function App() {
         <button
           className="primary new"
           onClick={() => {
-            go('')
+            // Mount the new composer before focusing, within the same tap.
+            flushSync(() => go(''))
             input.current?.focus()
           }}
         >

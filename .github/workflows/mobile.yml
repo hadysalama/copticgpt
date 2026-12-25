@@ -36,33 +36,22 @@ jobs:
       - run: npm ci
       - run: npm run sync
         env:
-          VITE_API_ORIGIN: ${{ vars.VITE_API_ORIGIN }}
+          VITE_API_ORIGIN: ${{ vars.VITE_API_ORIGIN || 'https://copticgpt-test.vercel.app' }}
       - name: Build the Android debug APK
         if: matrix.platform == 'android'
         working-directory: android
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug
       - name: Build the iOS simulator app
         if: matrix.platform == 'ios'
         run: |
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios" \
-            CODE_SIGNING_ALLOWED=NO build
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
           ditto -c -k --keepParent "$RUNNER_TEMP/ios/Build/Products/Debug-iphonesimulator/App.app" ios-simulator.zip
       - name: Check packaged assets and reject private content
         env:
           ARCHIVE: ${{ matrix.artifact }}
-        run: |
-          python3 - <<'PY'
-          import os, re, zipfile
-          private = re.compile(r'(^|/)(\.env(\.|$)|\.local/|references/)|\.(pdf|epub|docx|sqlite3?|p12|pem|key|keystore|jks)$', re.I)
-          credential = re.compile(rb'pcsk_[\w-]{16,}|sk-or-v\d+-[\w-]{16,}|(?:PINECONE|OPENROUTER)_API_KEY|-----BEGIN [A-Z ]*PRIVATE KEY-----')
-          with zipfile.ZipFile(os.environ['ARCHIVE']) as archive:
-              if not any(path.endswith('/public/index.html') for path in archive.namelist()):
-                  raise SystemExit('Missing bundled web app')
-              for path in archive.namelist():
-                  if private.search(path) or credential.search(archive.read(path)):
-                      raise SystemExit('Possible private content in the mobile archive')
-          PY
+        run: python3 scripts/verify-mobile.py "$ARCHIVE"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.platform }}-test-build

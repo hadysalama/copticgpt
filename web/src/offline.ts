@@ -15,6 +15,7 @@ import {
   generateLocal,
   hasNativeEngine,
   localInstallation,
+  pickLocalModel,
   removeLocalInstallation,
   unloadLocalEngine,
 } from './mobileModel.ts'
@@ -64,7 +65,7 @@ type Status = {
   active?: Active
   device?: Active
   saved?: Active
-  state: 'missing' | 'downloading' | 'ready' | 'running' | 'error'
+  state: 'missing' | 'downloading' | 'importing' | 'ready' | 'running' | 'error'
   message: string
   progress: number
 }
@@ -153,15 +154,18 @@ export async function selectSystemModel(setup: boolean) {
 
 export async function selectNativeModel(pick = false) {
   if (!hasNativeEngine || checking || download || status.state === 'running') return
+  const job = pick ? new AbortController() : undefined
+  if (job) download = job
   update(
-    'running',
+    job ? 'importing' : 'running',
     pick
       ? 'Choose a .litertlm file and keep the app open while it is checked.'
       : 'Opening the installed model…',
   )
   try {
-    const found = await localInstallation(pick)
+    const found = job ? await pickLocalModel(job.signal) : await localInstallation()
     if (!found) {
+      if (job?.signal.aborted) throw new Error('Import canceled.')
       update(active ? 'ready' : 'missing', active ? ready : 'No model selected.', active ? 1 : 0)
       return
     }
@@ -171,12 +175,17 @@ export async function selectNativeModel(pick = false) {
     rememberActive()
     update('ready', ready, 1)
   } catch {
+    const canceled = job?.signal.aborted
     update(
-      active ? 'ready' : 'error',
-      'This device could not open that LiteRT model. Check storage or try a smaller version.' +
+      active ? 'ready' : canceled ? 'missing' : 'error',
+      (canceled
+        ? 'Import canceled.'
+        : 'This device could not open that LiteRT model. Check storage or try a smaller version.') +
         (active ? ' Your previous model is still available.' : ''),
       active ? 1 : 0,
     )
+  } finally {
+    if (download === job) download = undefined
   }
 }
 
@@ -204,6 +213,7 @@ export function useOffline() {
 
 export function cancelDownload() {
   download?.abort()
+  if (status.state === 'importing') update('running', 'Stopping import and cleaning up…')
 }
 
 class SetupError extends Error {}

@@ -40,7 +40,7 @@ function installBridge({ platform, size }) {
   const handlers = new Map()
   let sequence = 0
   let pending = sessionStorage.getItem('qa.opened') ? undefined : 'initial'
-  let delayedRead, delayedAnswer, playing
+  let delayedRead, delayedAnswer, delayedImport, playing
   const state = (window.qaBridge = {
     calls: [],
     reads: [],
@@ -49,6 +49,7 @@ function installBridge({ platform, size }) {
     spoken: [],
     failures: [],
     availability: 'disabled',
+    holdImport: false,
     offer(id) {
       pending = id
       for (const h of handlers.values()) if (h.event === 'available') h.callback({})
@@ -169,6 +170,15 @@ function installBridge({ platform, size }) {
         case 'CopticLiteRT.status':
           return installation()
         case 'CopticLiteRT.pick':
+          if (state.holdImport) {
+            if (delayedImport) fail()
+            return new Promise((resolve, reject) => {
+              delayedImport = () => {
+                if (platform === 'ios') reject(Error('Installation canceled.'))
+                else resolve({ installed: false })
+              }
+            })
+          }
           if (installation().installed) return { installed: false } // Cancel a replacement.
           sessionStorage.setItem('qa.installed', '1')
           return installation()
@@ -188,6 +198,12 @@ function installBridge({ platform, size }) {
             })
           return { text: '<think>suppressed-marker</think>\nLocal answer confirmed.' }
         case 'CopticLiteRT.cancel':
+          if (delayedImport) {
+            delayedImport()
+            delayedImport = undefined
+            state.holdImport = false
+            return
+          }
           delayedAnswer?.({ text: 'late-reply-marker' })
           return
         case 'CopticLiteRT.remove':
@@ -358,6 +374,14 @@ async function test(platform, origin) {
       () => window.qaBridge.calls.filter((call) => call === 'CopticLiteRT.pick').length === 2,
     )
     await remove.waitFor()
+    await page.evaluate(() => {
+      window.qaBridge.holdImport = true
+    })
+    await button('Replace LiteRT model', dialog).click()
+    await button('Cancel import', dialog).click()
+    await dialog.getByText('Import canceled. Your previous model is still available.').waitFor()
+    assert.equal(await page.evaluate(() => window.qaBridge.holdImport), false)
+    assert(await remove.isEnabled())
     await close()
     await assertClean()
     await page.reload()
@@ -377,7 +401,9 @@ async function test(platform, origin) {
     await send('mock-request pause-test')
     await page.waitForFunction(() => window.qaBridge.calls.includes('CopticLiteRT.generate'))
     await button('Stop').click()
-    await page.waitForFunction(() => window.qaBridge.calls.includes('CopticLiteRT.cancel'))
+    await page.waitForFunction(
+      () => window.qaBridge.calls.filter((call) => call === 'CopticLiteRT.cancel').length === 1,
+    )
     assert.equal(await page.locator('article .prose').count(), 0)
     await send('mock-request final')
     const response = page.locator('article .prose')

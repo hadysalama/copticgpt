@@ -124,7 +124,8 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
   }, [file, liteFile])
   const selected = offlineCatalog.find((model) => model.hash === choice)
   const downloading = state === 'downloading'
-  const blocked = downloading || state === 'running' || message === 'Checking device storage…'
+  const blocked =
+    downloading || state === 'importing' || state === 'running' || message === 'Checking device storage…'
   const gemma = selected?.name.startsWith('Gemma')
   const e2b = offlineCatalog.find((m) => m.family?.id === 'gemma-4-e2b' && m.file.endsWith('-Q3_K_S.gguf'))
   const e4b = offlineCatalog.find((m) => m.file === 'gemma-4-E4B-it-qat-UD-Q2_K_XL.gguf')
@@ -459,7 +460,11 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
           <p>Installing replaces the current model after setup succeeds.</p>
         )}
       <div role="status">{message}</div>
-      {downloading ? (
+      {state === 'importing' ? (
+        <button className="offlineAction" type="button" onClick={cancelDownload}>
+          Cancel import
+        </button>
+      ) : downloading ? (
         <>
           <p>
             {builtIn

@@ -30,9 +30,22 @@ export function describeNativeModel(model: Installation) {
   return { name, size: model.size, hash: 'device-litert', device: true }
 }
 
-export async function localInstallation(pick = false) {
+export async function localInstallation() {
   if (!hasNativeEngine) return
-  return describeNativeModel(await (pick ? plugin.pick() : plugin.status()))
+  return describeNativeModel(await plugin.status())
+}
+
+export async function pickLocalModel(signal: AbortSignal, engine: Pick<Engine, 'pick' | 'cancel'> = plugin) {
+  signal.throwIfAborted()
+  const cancel = () => void engine.cancel().catch(() => {})
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    // Wait for native cleanup. If the commit already won the race, display
+    // the installed model even when Cancel was tapped just before its reply.
+    return describeNativeModel(await engine.pick())
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
 }
 export async function removeLocalInstallation() {
   if (hasNativeEngine) await plugin.remove()

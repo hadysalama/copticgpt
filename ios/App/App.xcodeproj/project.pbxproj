@@ -10,6 +10,7 @@
 		AB43B2CDA504088B27B3FC7C /* CopticSystemAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB43B2CDA504088B27B3FC7B /* CopticSystemAIPlugin.swift */; };
 		AB43B2CDA504088B27B3FC7A /* CopticSpeechPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB43B2CDA504088B27B3FC79 /* CopticSpeechPlugin.swift */; };
 		AB43B2CDA504088B27B3FC75 /* CopticLiteRTPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB43B2CDA504088B27B3FC74 /* CopticLiteRTPlugin.swift */; };
+		AB43B2CDA504088B27B3FC7E /* LiteModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB43B2CDA504088B27B3FC7D /* LiteModelStore.swift */; };
 		AB43B2CDA504088B27B3FC77 /* LiteRTLM in Frameworks */ = {isa = PBXBuildFile; productRef = AB43B2CDA504088B27B3FC76 /* LiteRTLM */; };
 		AB43B2CDA504088B27B3FC71 /* OfflineLibraryPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB43B2CDA504088B27B3FC70 /* OfflineLibraryPlugin.swift */; };
 		AB43B2CDA504088B27B3FC73 /* CopticFilesPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB43B2CDA504088B27B3FC72 /* CopticFilesPlugin.swift */; };
@@ -28,6 +29,7 @@
 		AB43B2CDA504088B27B3FC7B /* CopticSystemAIPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopticSystemAIPlugin.swift; sourceTree = "<group>"; };
 		AB43B2CDA504088B27B3FC79 /* CopticSpeechPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopticSpeechPlugin.swift; sourceTree = "<group>"; };
 		AB43B2CDA504088B27B3FC74 /* CopticLiteRTPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopticLiteRTPlugin.swift; sourceTree = "<group>"; };
+		AB43B2CDA504088B27B3FC7D /* LiteModelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiteModelStore.swift; sourceTree = "<group>"; };
 		AB43B2CDA504088B27B3FC70 /* OfflineLibraryPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineLibraryPlugin.swift; sourceTree = "<group>"; };
 		AB43B2CDA504088B27B3FC72 /* CopticFilesPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopticFilesPlugin.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
@@ -80,6 +82,7 @@
 				AB43B2CDA504088B27B3FC70 /* OfflineLibraryPlugin.swift */,
 				AB43B2CDA504088B27B3FC72 /* CopticFilesPlugin.swift */,
 				AB43B2CDA504088B27B3FC74 /* CopticLiteRTPlugin.swift */,
+				AB43B2CDA504088B27B3FC7D /* LiteModelStore.swift */,
 				AB43B2CDA504088B27B3FC79 /* CopticSpeechPlugin.swift */,
 				AB43B2CDA504088B27B3FC7B /* CopticSystemAIPlugin.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
@@ -182,6 +185,7 @@
 				AB43B2CDA504088B27B3FC71 /* OfflineLibraryPlugin.swift in Sources */,
 				AB43B2CDA504088B27B3FC73 /* CopticFilesPlugin.swift in Sources */,
 				AB43B2CDA504088B27B3FC75 /* CopticLiteRTPlugin.swift in Sources */,
+				AB43B2CDA504088B27B3FC7E /* LiteModelStore.swift in Sources */,
 				AB43B2CDA504088B27B3FC7A /* CopticSpeechPlugin.swift in Sources */,
 				AB43B2CDA504088B27B3FC7C /* CopticSystemAIPlugin.swift in Sources */,
 			);

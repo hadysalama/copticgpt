@@ -11,81 +11,48 @@ private enum ModelFailure: String, Error {
     case inference = "Try a shorter question or a smaller on-device model."
 }
 
-private struct LocalModel: Codable {
-    let id: UUID
-    let name: String
-    let size: Int
-
-    var status: [String: Any] {
-        ["installed": true, "name": name, "size": size]
-    }
-}
+private typealias LocalModel = LiteModelStore.Selection
 
 // File work and model initialization stay off the UI thread. The only persisted
 // locator is an app-generated UUID. Neither paths nor model bytes enter JavaScript.
 private actor NativeModels {
     private let manager = FileManager.default
-    private let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("CopticLiteRT", isDirectory: true)
-    private var manifest: URL { root.appendingPathComponent("active.json") }
+    private var store = LiteModelStore(root: FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("CopticLiteRT", isDirectory: true))
     private var engine: Engine?
     private let contextSize = ProcessInfo.processInfo.physicalMemory >= 4 * 1024 * 1024 * 1024 ? 4096 : 2048
 
-    private func directory(_ id: UUID) -> URL {
-        root.appendingPathComponent(id.uuidString, isDirectory: true)
-    }
-
-    private func weights(_ id: UUID) -> URL {
-        directory(id).appendingPathComponent("model.litertlm")
-    }
-
-    func status() -> LocalModel? {
-        guard let data = try? Data(contentsOf: manifest),
-              let model = try? JSONDecoder().decode(LocalModel.self, from: data),
-              let info = try? weights(model.id).resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
-              info.isRegularFile == true, info.fileSize == model.size else { return nil }
-        return model
-    }
-
-    // A process kill can interrupt a large copy. Only remove this app's UUID
-    // folders and leave everything alone when a protected manifest is unavailable.
-    private func pruneUnused() {
-        guard let names = try? manager.contentsOfDirectory(atPath: root.path) else { return }
-        let active = status()?.id
-        if active == nil && names.contains(manifest.lastPathComponent) { return }
-        for name in names {
-            if let old = UUID(uuidString: name), old != active { try? manager.removeItem(at: directory(old)) }
-        }
-    }
+    func status() -> LocalModel? { store.status() }
 
     // Keep the last working model until the replacement has loaded successfully.
     func install(_ source: URL) async throws -> LocalModel {
         guard source.isFileURL, (source.host ?? "").isEmpty || source.host == "localhost",
               source.pathExtension.lowercased() == "litertlm" else { throw ModelFailure.file }
-        pruneUnused()
+        store.prepareInstallation()
         let id = UUID()
-        var folder = directory(id)
+        var folder = store.directory(id)
         var committed = false
         defer { if !committed { try? manager.removeItem(at: folder) } }
         try manager.createDirectory(at: folder, withIntermediateDirectories: true,
                                     attributes: [.protectionKey: FileProtectionType.complete])
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        var container = root
+        var container = store.root
         try container.setResourceValues(values)
         try folder.setResourceValues(values)
-        let size = try copySelection(source, to: weights(id))
+        let size = try copySelection(source, to: store.weights(id))
         try Task.checkCancellation()
         engine = nil
         let model = LocalModel(id: id, name: source.lastPathComponent, size: size)
         let candidate = try await load(model)
+        try Task.checkCancellation()
         let check = try await candidate.createConversation()
         check.close()
         try Task.checkCancellation()
-        try JSONEncoder().encode(model).write(to: manifest, options: [.atomic, .completeFileProtection])
+        try store.commit(model, protection: .completeFileProtection)
         committed = true
         engine = candidate
-        pruneUnused()
         return model
     }
 
@@ -104,9 +71,13 @@ private actor NativeModels {
                 defer { try? file.close() }
                 guard try file.read(upToCount: 8) == Data("LITERTLM".utf8) else { throw ModelFailure.file }
                 try Task.checkCancellation()
-                // FileManager can clone compatible APFS files without loading them into RAM.
-                try self.manager.copyItem(at: url, to: destination)
-                try self.manager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+                guard self.manager.createFile(atPath: destination.path, contents: nil,
+                                              attributes: [.protectionKey: FileProtectionType.complete]) else {
+                    throw ModelFailure.storage
+                }
+                let output = try FileHandle(forWritingTo: destination)
+                defer { try? output.close() }
+                try LiteModelStore.copy(file, to: output, size: size)
                 let copy = try destination.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
                 guard copy.isRegularFile == true, copy.isSymbolicLink != true, copy.fileSize == size else {
                     throw ModelFailure.file
@@ -118,7 +89,7 @@ private actor NativeModels {
     }
 
     private func load(_ model: LocalModel) async throws -> Engine {
-        let path = weights(model.id).path
+        let path = store.weights(model.id).path
         let info = try ModelInfo(throwingModelPath: path)
         let backends = info.supportedBackends(for: .text)
         guard info.isLlmModel(), backends.isEmpty || backends.contains(.cpu) else {
@@ -137,9 +108,9 @@ private actor NativeModels {
 
     private func initialize(_ model: LocalModel, context: Int) async throws -> Engine {
         let config = try EngineConfig(
-            modelPath: weights(model.id).path, backend: .cpu(threadCount: 2),
+            modelPath: store.weights(model.id).path, backend: .cpu(threadCount: 2),
             maxNumTokens: context,
-            cacheDir: directory(model.id).path
+            cacheDir: store.directory(model.id).path
         )
         let candidate = Engine(engineConfig: config)
         try await candidate.initialize()
@@ -177,7 +148,7 @@ private actor NativeModels {
 
     func remove() throws {
         unload()
-        if manager.fileExists(atPath: root.path) { try manager.removeItem(at: root) }
+        if manager.fileExists(atPath: store.root.path) { try manager.removeItem(at: store.root) }
     }
 }
 

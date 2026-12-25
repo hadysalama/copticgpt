@@ -58,7 +58,7 @@ target = Path(sys.argv[1])
 patterns = [
     'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'capacitor.config.ts',
     'scripts/mobile.mjs', 'scripts/precache.mjs', 'scripts/worker.js', 'scripts/native-assets.mjs',
-    'scripts/verify-mobile.py', 'tests/mobile.test.ts', 'tests/voice.test.ts',
+    'scripts/verify-mobile.py', 'tests/mobile.test.ts', 'tests/voice.test.ts', 'tests/LiteModelStoreTests.swift',
     'web/index.html', 'web/src/*.ts', 'web/src/*.tsx', 'web/src/*.js', 'web/src/*.css',
     'web/src/companionSkills.json', 'web/src/semanticAssets.json', 'web/src/voiceAssets.json',
     'web/public/*.png', 'web/public/*.webp', 'web/public/*.webmanifest', 'web/public/bible/*.json.gz',
@@ -75,6 +75,9 @@ for pattern in patterns:
         copyfile(path, target / path)
 PY
 cd "$work"
+xcrun swiftc -parse-as-library ios/App/App/LiteModelStore.swift tests/LiteModelStoreTests.swift \
+    -o "$work/LiteModelStoreTests"
+"$work/LiteModelStoreTests"
 npm ci --include=dev --no-audit --no-fund
 node --test tests/mobile.test.ts tests/voice.test.ts
 npm run build:mobile -- --tester

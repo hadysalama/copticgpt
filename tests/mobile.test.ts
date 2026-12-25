@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { saveMobileFile, openedLibrary } from '../web/src/mobileFiles.ts'
-import { describeNativeModel, generateLocal } from '../web/src/mobileModel.ts'
+import { describeNativeModel, generateLocal, pickLocalModel } from '../web/src/mobileModel.ts'
 import { deviceReader } from '../web/src/mobileSpeech.ts'
 import { supportsSIMD } from '../web/src/modelAssets.ts'
 import { readFile, readdir } from 'node:fs/promises'
@@ -153,6 +153,50 @@ test('opening an offline library reads bounded chunks, releases handles and reje
   )
   assert.equal(reads, 1)
   assert.equal(finished, 3)
+})
+
+test('a canceled native import waits for cleanup and honors a commit already completed', async () => {
+  for (const installed of [false, true]) {
+    const stop = new AbortController()
+    let cancels = 0
+    let settled = false
+    let release!: () => void
+    const pending = pickLocalModel(stop.signal, {
+      async pick() {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return { installed, size: 1234 }
+      },
+      async cancel() {
+        cancels++
+      },
+    }).finally(() => {
+      settled = true
+    })
+    stop.abort()
+    stop.abort()
+    await Promise.resolve()
+    assert.equal(cancels, 1)
+    assert.equal(settled, false)
+    release()
+    assert.equal((await pending)?.size, installed ? 1234 : undefined)
+  }
+  const token = new AbortController()
+  let calls = 0
+  const engine = {
+    async pick() {
+      calls++
+      return { installed: false }
+    },
+    async cancel() {
+      calls++
+    },
+  }
+  await pickLocalModel(token.signal, engine)
+  token.abort()
+  await assert.rejects(pickLocalModel(token.signal, engine), { name: 'AbortError' })
+  assert.equal(calls, 1)
 })
 
 test('native LiteRT passes only local instructions and turns, hides internal output and respects cancellation', async () => {

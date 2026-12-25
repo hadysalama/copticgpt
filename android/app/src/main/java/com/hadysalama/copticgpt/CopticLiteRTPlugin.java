@@ -3,8 +3,10 @@ package com.hadysalama.copticgpt;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.CancellationSignal;
 import android.os.StatFs;
 import android.provider.OpenableColumns;
 import android.util.AtomicFile;
@@ -40,6 +42,7 @@ public class CopticLiteRTPlugin extends Plugin {
     private boolean foreground = true;
     private boolean busy;
     private PluginCall picking;
+    private volatile CancellationSignal importing;
     private ActivityResultLauncher<Intent> picker;
 
     // Only the worker thread touches the model and engine.
@@ -165,13 +168,16 @@ public class CopticLiteRTPlugin extends Plugin {
     private void install(PluginCall call, Uri uri) {
         String id = UUID.randomUUID().toString();
         File candidate = new File(directory, id + ".litertlm");
+        CancellationSignal io = new CancellationSignal();
+        importing = io;
         try {
+            if (cancelled.get()) throw new CancellationException();
             if (!DocumentPolicy.granted(getContext(), uri, false)) throw new IOException();
             String name;
             long size;
             String[] columns = {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
             var resolver = getContext().getContentResolver();
-            try (Cursor meta = resolver.query(uri, columns, null, null, null)) {
+            try (Cursor meta = resolver.query(uri, columns, null, null, null, io)) {
                 if (meta == null || !meta.moveToFirst()) throw new IOException();
                 name = meta.getString(meta.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME));
                 size = meta.getLong(meta.getColumnIndexOrThrow(OpenableColumns.SIZE));
@@ -185,8 +191,13 @@ public class CopticLiteRTPlugin extends Plugin {
             // Check before copying gigabytes. Keep the previous model on disk.
             closeEngine();
             checkMemory(size);
-            try (InputStream input = resolver.openInputStream(uri)) {
-                LiteModelFile.copy(input, candidate, size, cancelled);
+            // Propagate Stop to the document provider while metadata or open is
+            // pending. LiteModelFile observes cancellation between copy blocks.
+            try (AssetFileDescriptor file = resolver.openAssetFileDescriptor(uri, "r", io)) {
+                if (file == null) throw new IOException();
+                try (InputStream input = file.createInputStream()) {
+                    LiteModelFile.copy(input, candidate, size, cancelled);
+                }
             }
             if (cancelled.get()) throw new CancellationException();
             openEngine(candidate);
@@ -214,6 +225,7 @@ public class CopticLiteRTPlugin extends Plugin {
             if (cancelled.get()) call.resolve(new JSObject().put("installed", false));
             else call.reject(PICK_ERROR);
         } finally {
+            importing = null;
             if (!candidate.equals(model)) candidate.delete();
             done();
         }
@@ -264,6 +276,8 @@ public class CopticLiteRTPlugin extends Plugin {
     private void interrupt() {
         synchronized (lifecycle) {
             cancelled.set(true);
+            CancellationSignal io = importing;
+            if (io != null) io.cancel();
             NativeGemma current = engine;
             if (current != null) {
                 try {

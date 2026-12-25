@@ -17,19 +17,26 @@ self.addEventListener('install', (event) => {
         throw Error('The app shell does not match this release.')
       }
       const cache = await caches.open(cacheId)
-      // Bypass HTTP caches when building a complete, consistent offline snapshot.
-      await cache.addAll(
-        assets
-          .filter((path) => path !== shell)
-          .map(
-            (path) =>
-              new Request(new URL(path, self.location.origin), {
-                cache: 'reload',
-                redirect: 'error',
-              }),
-          ),
-      )
-      await cache.put(shell, home)
+      // The shell is written last and marks a completed release. A failed
+      // reinstall of an existing release must leave the usable copy intact.
+      const installed = await cache.match(shell)
+      try {
+        await cache.addAll(
+          assets
+            .filter((path) => path !== shell)
+            .map(
+              (path) =>
+                new Request(new URL(path, self.location.origin), {
+                  cache: 'reload',
+                  redirect: 'error',
+                }),
+            ),
+        )
+        await cache.put(shell, home)
+      } catch (error) {
+        if (!installed) await caches.delete(cacheId).catch(() => {})
+        throw error
+      }
       await self.skipWaiting()
     })(),
   )
@@ -40,7 +47,16 @@ self.addEventListener('activate', (event) => {
     (async () => {
       // Keep the previous build's lazy chunks for tabs that are still running it.
       const obsolete = (await versions()).filter((key) => key !== cacheId)
-      if ((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).length) obsolete.pop()
+      if ((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).length) {
+        // A killed download can leave an empty cache newer than the last
+        // successful install. Keep the newest *complete* predecessor.
+        for (let i = obsolete.length - 1; i >= 0; --i) {
+          if (await caches.match(shell, { cacheName: obsolete[i] })) {
+            obsolete.splice(i, 1)
+            break
+          }
+        }
+      }
       await Promise.all(obsolete.map((key) => caches.delete(key)))
       await self.clients.claim()
       // Do not navigate existing clients. They may have a conversation in progress.

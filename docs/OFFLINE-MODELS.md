@@ -8,6 +8,8 @@ Open **Settings → CopticGPT Offline → Offline guide & tools** for recommenda
 
 The [Gemma 4 E2B-IT Q3_K_S file](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q3_K_S.gguf) is 2.45 GB. This browser uses text only. The larger PocketPal package includes the separate vision projector. For a tab with limited browser storage, tap **Save to Files** then **Use from Files**. This verifies the chosen file and runs it directly until reload. Closing that file restores the saved model. Larger native model cards are listed under **More models and device requirements**.
 
+For an iPhone file named `gemma-4-E4B-it.litertlm`, the app checks the first 16 KiB to identify the native package before allocating memory. Keep that package in its original app. Try the [3.22 GB E4B QAT UD-Q2_K_XL GGUF](https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF/blob/8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265/gemma-4-E4B-it-qat-UD-Q2_K_XL.gguf) with **Use from Files** or switch to a smaller model. WebKit on the test machine returned an offline answer from this GGUF. A physical iPhone can have stricter memory limits.
+
 ## Starter options
 
 On iPhone or iPad, [install the PWA](IOS.md) and launch it from the Home Screen before downloading. Choose **Settings → CopticGPT Offline → On-device model**. Use **Download model** to install one of these single-file GGUF Q4_K_M conversions from Hugging Face. The download host receives the model request. No inference API key is needed.
@@ -21,7 +23,7 @@ On iPhone or iPad, [install the PWA](IOS.md) and launch it from the Home Screen 
 
 The [download catalog](../web/src/offlineCatalog.ts) pins each conversion to a repository revision, byte length and SHA-256 checksum. All four downloaded files matched their checksums. The original [Qwen](https://huggingface.co/Qwen/Qwen3-0.6B) and [SmolLM2](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) model cards list Apache 2.0. Review the [Gemma terms](https://ai.google.dev/gemma/terms) for the Google models.
 
-The app keeps one active model in IndexedDB. Choosing another replaces the stored model after successful setup. Canceling a download or rejecting a bad file leaves the previous installation intact. Existing Qwen downloads remain valid when the bundled [wllama](https://github.com/ngxson/wllama) runtime is unchanged. Allow about 10 MB for that runtime and additional space for temporary copies, checksum verification and inference. **Remove model** deletes the installed model independently of chat history. Browser storage can be evicted.
+The app keeps one active model. On browsers with writable [origin-private files](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system), it streams model bytes to a file and stores a small pointer in IndexedDB. If file storage is unavailable it uses 4 MiB records in IndexedDB. Existing chunked downloads still work. Choosing another replaces the stored model after successful setup. Canceling a download or rejecting a bad file leaves the previous installation intact. Existing Qwen downloads remain valid when the bundled [wllama](https://github.com/ngxson/wllama) runtime is unchanged. Allow about 10 MB for that runtime and additional space for temporary copies, checksum verification and inference. **Remove model** deletes the installed model independently of chat history. Browser storage can be evicted.
 
 ## Bring a compatible file
 
@@ -35,9 +37,9 @@ The app supplies one matching study guide and a short extract from the previous 
 
 ## Browser checks
 
-Keep the app open during setup. The downloader checks the file as it arrives and saves it in 4 MiB chunks so WebKit does not have to store a single large Blob. A stalled or interrupted transfer retries once from the last byte received. Canceling discards partial data. If the transfer fails twice, start a fresh download.
+Keep the app open during setup. The downloader checks the file as it arrives and writes at most 4 MiB at a time. The app verifies the file size and tests new Gemma downloads in a worker before activating them. A stalled or interrupted transfer retries once from the last byte received. Canceling discards partial data. If the transfer fails twice, start a fresh download.
 
-After building the PWA, run `node tests/offline-download.cjs` using the [Playwright setup](ANDROID.md). Use `--webkit` for WebKit and `--live` for a real 105 MB SmolLM2 download. Alternatively, set `GGUF_FIXTURE` to a local copy of the pinned SmolLM2 file to exercise a successful resumed transfer. The full test reloads the app offline, generates an answer, checks that a failed replacement preserves the active model, and removes it.
+After building the PWA, run `node tests/offline-download.cjs` using the [Playwright setup](ANDROID.md). Use `--webkit` for WebKit, `--idb` to exercise the fallback store, and `--live` for a real 105 MB SmolLM2 download. Alternatively, set `GGUF_FIXTURE` to a local copy of the pinned SmolLM2 file to exercise a successful resumed transfer. The full test reloads the app offline, generates an answer, checks that a failed replacement preserves the active model, and removes it.
 
 The Chromium 161 Linux ARM64 smoke test used real weights. The first Qwen run answered a short Sixth Hour question in English and Arabic with the network disabled. In the additional GGUF trial, Gemma 3 1B answered “Around noon” in approximately 47 seconds. The two smallest models produced unreliable answers during initial testing. The test also rejected a corrupted local file without losing the active model and accepted a valid imported GGUF across a reload. These are compatibility checks on one host. Apple hardware, mobile memory pressure, performance on other browsers, and theological accuracy still require review.
 

@@ -47,6 +47,7 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
   const blocked = downloading || state === 'running' || message === 'Checking device storage…'
   const gemma = selected?.name.startsWith('Gemma')
   const e2b = offlineCatalog.find((m) => m.family?.id === 'gemma-4-e2b' && m.file.endsWith('-Q3_K_S.gguf'))
+  const e4b = offlineCatalog.find((m) => m.file === 'gemma-4-E4B-it-qat-UD-Q2_K_XL.gguf')
   const choose = (hash: string) => {
     setFile(undefined)
     setReview(undefined)
@@ -235,6 +236,11 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
               {alternative && !unsupported && (
                 <button type="button" className="modelShortcut" onClick={() => choose(alternative.hash)}>
                   View {alternative.name} · {modelSize(alternative.size)}
+                </button>
+              )}
+              {review?.family === 'E4B' && e4b && (
+                <button type="button" className="modelShortcut" onClick={() => choose(e4b.hash)}>
+                  View Gemma 4 E4B-IT GGUF · {modelSize(e4b.size)}
                 </button>
               )}
               {e2b && (

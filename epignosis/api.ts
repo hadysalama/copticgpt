@@ -3,7 +3,13 @@ import { reading } from './reading.ts'
 import { qaBatch, recordQA } from './qa.ts'
 import { asksForFathers, parseVerse } from './verses.ts'
 import { appStage, releaseId, database, diagnostic } from './diagnostics.ts'
-import { availableModels, automaticRouter, recommendedModel, toolCaller } from './models.ts'
+import {
+  availableModels,
+  availablePaidMenus,
+  automaticRouter,
+  recommendedModel,
+  toolCaller,
+} from './models.ts'
 import { research, sourceLinks } from './research.ts'
 import express, { type ErrorRequestHandler } from 'express'
 import { rateLimit } from 'express-rate-limit'
@@ -69,6 +75,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
       release: dev ? releaseId(env) : undefined,
       model: ai ? model : null,
       models,
+      paidMenus: dev ? await availablePaidMenus() : undefined,
       index,
       books: pc ? undefined : books?.count,
       searchable: Boolean(search),
@@ -116,6 +123,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
       consent,
       replyLanguage = '',
       model: requested = preferred,
+      reasoning,
     } = req.body ?? {}
     if (
       typeof question !== 'string' ||
@@ -196,7 +204,10 @@ export function createApp(env: NodeJS.ProcessEnv) {
     const model = custom
       ? { id: 'custom', name: 'Custom', reasoning: false, structured: false }
       : catalog.find((m) => m.id === requested && m.id !== toolCaller)
-    if (!model) {
+    if (
+      !model ||
+      (reasoning !== undefined && (typeof reasoning !== 'string' || !model.menu?.choices.includes(reasoning)))
+    ) {
       res.sendStatus(400)
       return
     }
@@ -205,11 +216,11 @@ export function createApp(env: NodeJS.ProcessEnv) {
       day = today
       used = 0
     }
-    if (used >= daily) {
+    if (!custom && used >= daily) {
       res.sendStatus(429)
       return
     }
-    used++
+    if (!custom) used++
     const trace = diagnostic(
       env,
       model.id,
@@ -260,7 +271,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
         ...answer,
         requestId: trace.id,
         tools: dev ? answer.tools : undefined,
-        debug: dev ? trace.details() : undefined,
+        debug: dev ? { ...trace.details(), effort: reasoning } : undefined,
       }
       trace.finish(
         answer.kind === 'Search'
@@ -300,6 +311,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
         quota,
         apiKey: custom ? '' : env.OPENROUTER_API_KEY!,
         workflow,
+        reasoning,
         model,
         deep: deep === true,
         signal,

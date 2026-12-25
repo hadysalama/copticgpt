@@ -2,6 +2,7 @@
 // are sent. No library files, user questions, or history are used here.
 import { setTimeout as delay } from 'node:timers/promises'
 import { loadCredentials } from '../epignosis/credentials.ts'
+import { reasoningRequest } from '../web/src/reasoning.ts'
 import { availableModels } from '../epignosis/models.ts'
 
 const readings = [
@@ -59,8 +60,7 @@ async function evaluate() {
         body: JSON.stringify({
           model: model.id,
           messages,
-          reasoning: { effort: 'low', exclude: true },
-          max_tokens: 4096,
+          reasoning: reasoningRequest(model.menu, model.menu?.default),
           provider: {
             data_collection: 'allow',
             require_parameters: true,

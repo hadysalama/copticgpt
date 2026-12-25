@@ -1,12 +1,14 @@
+import type { ReasoningMenu } from './reasoning.ts'
 import { useSyncExternalStore } from 'react'
 import { citedAnswer, copiedText } from './citations.ts'
 import { basePrompt, directPrompt, sourcePrompt, taskPrompt } from './prompt.ts'
 import { type Turn } from './library.ts'
+import { openRouterEndpoint, reasonerFor, reasoningOptions, type Reasoner } from './reasoners.ts'
 
 export type Protocol = 'chat' | 'messages' | 'responses' | 'gemini'
 type Config = { endpoint: string; model: string; protocol: Protocol }
 export type Prepared = Turn & { readings?: { source: string; text: string; url?: string }[] }
-type Provider = Config & { id: string }
+type Provider = Config & { id: string; paid?: Reasoner }
 const listeners = new Set<() => void>()
 let active: Provider | null = null
 let token = ''
@@ -52,17 +54,39 @@ export function endpointFor(config: Config) {
   return url.href
 }
 export function connectProvider(config: Config, key: string) {
+  return startProvider(config, key)
+}
+
+// Only the dedicated picker may reuse a paid-session credential. Arbitrary
+// endpoints and the generic provider form always require their own new key.
+export function connectReasoner(id: string, key?: string) {
+  const preset = reasonerFor(id)
+  if (!preset) throw Error('Choose a supported paid model.')
+  const reuse = active?.paid && active.endpoint === openRouterEndpoint && active.protocol === 'chat'
+  const credential = key || (reuse ? token : '')
+  if (!credential) throw Error('Enter your OpenRouter key.')
+  return startProvider({ endpoint: openRouterEndpoint, model: id, protocol: 'chat' }, credential, preset)
+}
+
+function startProvider(config: Config, key: string, paid?: Reasoner) {
   const endpoint = endpointFor(config)
   if (!/^[\x21-\x7e]{1,2048}$/.test(key) || endpoint.includes(key) || config.model.includes(key))
     throw new Error('Keep the API key in its own field.')
   resetProvider()
   token = key
-  active = { ...config, endpoint, id: crypto.randomUUID() }
+  active = { model: config.model, protocol: config.protocol, endpoint, id: crypto.randomUUID(), paid }
   listeners.forEach((fn) => fn())
   return active
 }
 type Exchange = Pick<Turn, 'question' | 'answer'>
-type Payload = { consent: string; history: Exchange[]; workflow: string; replyLanguage: string }
+type Payload = {
+  menu?: ReasoningMenu
+  reasoning?: string
+  consent: string
+  history: Exchange[]
+  workflow: string
+  replyLanguage: string
+}
 export async function completeWithProvider(
   prepared: Prepared,
   input: Payload,
@@ -73,7 +97,15 @@ export async function completeWithProvider(
   const current = active
   if (!current || !input.consent.startsWith('custom/' + current.id + '/'))
     throw new Error('The provider changed. Review your settings.')
-  const { endpoint, protocol, model } = current
+  const { endpoint, protocol, model, paid } = current
+  if (paid && !input.menu)
+    throw new Error('Reconnect to check this model’s reasoning settings before sending.')
+  const started = performance.now()
+  if (paid && !readings.length && turn.sources.length)
+    return {
+      ...turn,
+      answer: 'These sources have no public excerpts to share with your model. No paid request was made.',
+    }
   const history = input.history.slice(-2).flatMap((t) => [
     { role: 'user', content: t.question },
     { role: 'assistant', content: t.answer.slice(0, 1600) },
@@ -113,7 +145,11 @@ export async function completeWithProvider(
     body =
       protocol === 'responses'
         ? { model, instructions: system, input: messages, store: false }
-        : { model, messages: [{ role: 'system', content: system }, ...messages] }
+        : {
+            model,
+            messages: [{ role: 'system', content: system }, ...messages],
+            ...(paid ? reasoningOptions(paid, readings.length > 0, input.menu, input.reasoning) : {}),
+          }
   }
   const controller = new AbortController()
   const clear = () => controller.abort()
@@ -155,10 +191,22 @@ export async function completeWithProvider(
     }).catch(() => {
       throw new Error('Provider unreachable. Verify the endpoint and browser access (CORS).')
     })
+    if (paid && !response.ok) {
+      if (response.status === 402) throw new Error('The OpenRouter balance or key spending limit is too low.')
+      if (response.status === 401)
+        throw new Error('OpenRouter could not verify your key. Reconnect in Settings.')
+      if (response.status === 404 || response.status === 503)
+        throw new Error('No route is available at this price. Try another model in Settings.')
+      if (response.status === 429)
+        throw new Error('This provider is busy. Wait a moment or choose another paid model.')
+    }
     if (!response.ok)
       throw new Error('Provider returned HTTP ' + response.status + '. Check the model, key and quota.')
     const data = await response.json().catch(() => null)
     abort.throwIfAborted()
+    if (paid && data?.choices?.[0]?.finish_reason !== 'stop') {
+      throw new Error('The provider stopped before completing the answer. No automatic retry was sent.')
+    }
     const output =
       protocol === 'messages'
         ? data?.content
@@ -187,6 +235,25 @@ export async function completeWithProvider(
       .trim()
     if (!text) throw new Error('The provider did not finish answering.')
     const result = { ...turn, kind: 'AI' as const, model, consent: input.consent }
+    if (paid && turn.debug) {
+      const elapsed = turn.debug.elapsed + Math.round(performance.now() - started)
+      const usage = data?.usage
+      const count = (value: unknown) =>
+        typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+      result.debug = {
+        ...turn.debug,
+        model,
+        elapsed,
+        effort: input.reasoning,
+        steps: [...turn.debug.steps, { stage: 'provider', ms: elapsed }],
+        usage: {
+          input: count(usage?.prompt_tokens),
+          output: count(usage?.completion_tokens),
+          reasoning: count(usage?.completion_tokens_details?.reasoning_tokens),
+          cost: Number.isFinite(usage?.cost) && usage.cost >= 0 ? usage.cost : undefined,
+        },
+      }
+    }
     if (!readings.length)
       return {
         ...result,

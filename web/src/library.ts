@@ -171,6 +171,8 @@ export type Turn = {
   requestId?: string
   debug?: {
     elapsed: number
+    effort?: string
+    usage?: { input?: number; output?: number; reasoning?: number; cost?: number }
     issue?: string
     model: string
     steps: { stage: string; ms: number; count?: number }[]

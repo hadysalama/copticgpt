@@ -2,7 +2,8 @@ import type { FreeQuota } from './availability.ts'
 import { basePrompt, directPrompt, sourcePrompt, taskPrompt } from '../web/src/prompt.ts'
 import { citedAnswer, copiedText } from '../web/src/citations.ts'
 export { citedAnswer, copiedText }
-import { automaticRouter, recommendedModel, type FreeModel } from './models.ts'
+import type { FreeModel } from './models.ts'
+import { reasoningRequest } from '../web/src/reasoning.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import { findGuides, type Turn } from '../web/src/library.ts'
 import type { Passage } from './pinecone.ts'
@@ -122,6 +123,7 @@ export async function reason(
     workflow?: 'agent' | 'ai' | 'deep'
     apiKey: string
     model: FreeModel
+    reasoning?: string
     deep: boolean
     signal: AbortSignal
     replyLanguage?: string
@@ -183,16 +185,7 @@ export async function reason(
         model: options.model.id,
         response_format: !options.direct && options.model.structured ? format : undefined,
         messages: prompt,
-        reasoning:
-          options.model.reasoning && (options.deep || options.model.id !== automaticRouter)
-            ? options.workflow && options.model.id === recommendedModel
-              ? {
-                  effort:
-                    options.workflow === 'ai' ? 'none' : options.workflow === 'deep' ? 'low' : 'minimal',
-                  exclude: true,
-                }
-              : { effort: options.deep ? 'high' : 'low', exclude: true }
-            : undefined,
+        reasoning: reasoningRequest(options.model.menu, options.reasoning),
         provider: {
           sort: 'price',
           data_collection: options.allowRetention === true ? 'allow' : 'deny',

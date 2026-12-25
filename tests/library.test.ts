@@ -100,7 +100,14 @@ test('wrong-language responses are retried without expanding the reading list', 
     })
   })
   const reply = await reason('A test question?', [], [{ source: 'A', text: 'هذا مثال' }], {
-    model: { id: 'z-ai/glm-5.3:free', name: 'GLM', reasoning: true, structured: true },
+    model: {
+      id: 'z-ai/glm-5.3:free',
+      name: 'GLM',
+      reasoning: true,
+      structured: true,
+      menu: { choices: ['max', 'high', 'low'] },
+    },
+    reasoning: 'low',
     apiKey: 'fake',
     signal: AbortSignal.timeout(2000),
     deep: false,

@@ -1,3 +1,4 @@
+import type { ReasoningMenu } from './reasoning.ts'
 import { Capacitor } from '@capacitor/core'
 import { Share } from '@capacitor/share'
 import type { Turn } from './library.ts'
@@ -16,7 +17,15 @@ export type Status = {
   stage?: 'dev' | 'tester' | 'production'
   release?: string
   model: string | null
-  models?: { id: string; name: string; reasoning: boolean; contextTokens?: number; outputTokens?: number }[]
+  paidMenus?: Record<string, ReasoningMenu>
+  models?: {
+    id: string
+    name: string
+    reasoning: boolean
+    menu?: ReasoningMenu
+    contextTokens?: number
+    outputTokens?: number
+  }[]
   index: string
   books?: number
   searchable?: boolean

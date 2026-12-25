@@ -1,3 +1,5 @@
+import { menuFromCard, type ReasoningMenu } from '../web/src/reasoning.ts'
+import { reasonerFor } from '../web/src/reasoners.ts'
 export const automaticRouter = 'openrouter/free'
 export const toolCaller = 'scaledown/toolcall:free'
 export const recommendedModel = 'nvidia/nemotron-3.5-super-vl:free'
@@ -6,6 +8,7 @@ export type FreeModel = {
   id: string
   name: string
   reasoning: boolean
+  menu?: ReasoningMenu
   structured: boolean
   tools?: boolean
   contextTokens?: number
@@ -16,6 +19,7 @@ type CatalogRow = {
   name?: string
   pricing?: Record<string, string | number>
   architecture?: { input_modalities?: string[]; output_modalities?: string[] }
+  reasoning?: Parameters<typeof menuFromCard>[0]
   supported_parameters?: string[]
   context_length?: number
   top_provider?: { context_length?: number; max_completion_tokens?: number }
@@ -52,6 +56,7 @@ export function freeCatalog(rows: CatalogRow[]): FreeModel[] {
       id: m.id,
       name: (m.name ?? m.id).replace(/\s*\(free\)$/i, ''),
       reasoning: params.includes('reasoning'),
+      menu: params.includes('reasoning') ? menuFromCard(m.reasoning) : undefined,
       contextTokens: m.top_provider?.context_length ?? m.context_length,
       outputTokens: m.top_provider?.max_completion_tokens,
       structured: params.includes('structured_outputs'),
@@ -61,6 +66,22 @@ export function freeCatalog(rows: CatalogRow[]): FreeModel[] {
   return [automatic, ...Array.from(choices.values()).sort((a, b) => a.name.localeCompare(b.name))]
 }
 
+// Dev returns just the controls for selected price-capped routes. Shared
+// credentials can only be used with freeCatalog, even on a Dev host.
+export function paidMenus(rows: CatalogRow[]) {
+  const menus: Record<string, ReasoningMenu> = {}
+  for (const row of rows) {
+    if (!row.id || !reasonerFor(row.id) || !row.supported_parameters?.includes('reasoning')) continue
+    const menu = menuFromCard(row.reasoning)
+    if (menu) menus[row.id] = menu
+  }
+  return menus
+}
+let paid: Record<string, ReasoningMenu> = {}
+export async function availablePaidMenus() {
+  await availableModels()
+  return paid
+}
 let cached: FreeModel[] = [automatic]
 let expires = 0
 let inflight: Promise<FreeModel[]> | undefined
@@ -77,10 +98,12 @@ export async function availableModels() {
       const { data } = await res.json()
       if (!Array.isArray(data)) throw new Error('Malformed catalog')
       cached = freeCatalog(data)
+      paid = paidMenus(data)
       expires = Date.now() + 300000
     } catch {
       // On an outage, don't authorize new requests against stale prices.
       cached = [automatic]
+      paid = {}
       expires = Date.now() + 30000
     }
     return cached

@@ -556,6 +556,14 @@ export function AnswerSources({ turn, provisional = false }: { turn: Turn; provi
           <summary>
             {turn.debug.model} · {(turn.debug.elapsed / 1000).toFixed(2)}s · {turn.debug.issue ?? 'OK'}
           </summary>
+          {turn.debug.effort && <div>Reasoning · {turn.debug.effort}</div>}
+          {turn.debug.usage && (
+            <div>
+              {turn.debug.usage.input ?? '–'} in · {turn.debug.usage.output ?? '–'} out
+              {turn.debug.usage.reasoning != null && ' (' + turn.debug.usage.reasoning + ' reasoning)'}
+              {turn.debug.usage.cost != null && ' · $' + turn.debug.usage.cost.toFixed(6)}
+            </div>
+          )}
           {turn.debug.steps.map((step, i) => (
             <div key={i}>
               {step.ms} ms · {step.stage}

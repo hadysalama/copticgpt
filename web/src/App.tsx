@@ -42,9 +42,11 @@ import {
   type Mode,
   type Status,
 } from './client.ts'
+import { ReasoningPicker } from './ReasoningPicker.tsx'
+import { DevReasoners } from './DevReasoners.tsx'
 import { CompanionGuide } from './CompanionGuide.tsx'
 import { OfflineModel } from './OfflineModel.tsx'
-import { completeWithProvider, type Prepared, useProvider } from './provider.ts'
+import { completeWithProvider, type Prepared, useProvider, resetProvider } from './provider.ts'
 import { InstallApp } from './InstallApp.tsx'
 import { ProviderSettings } from './ProviderSettings.tsx'
 import { runOffline, useOffline } from './offline.ts'
@@ -150,6 +152,19 @@ export default function App() {
   const [shareLink, setShareLink] = useState('')
   const [report, setReport] = useState('')
   const [busy, setBusy] = useState('')
+  const [levels, setLevels] = useState<Record<string, string>>({})
+  const reasoningSettings = {
+    values: levels,
+    busy: !!busy,
+    change: (id: string, value: string) => setLevels((old) => ({ ...old, [id]: value })),
+  }
+  const menu = provider?.paid ? serverStatus.paidMenus?.[provider.paid.id] : selected?.menu
+  const level = levels[provider?.paid?.id ?? selected?.id ?? '']
+  const reasoning = menu?.choices.includes(level) ? level : menu?.default
+  useEffect(() => {
+    if (provider?.paid && !dev) resetProvider()
+  }, [provider?.id, dev])
+
   const [progress, setProgress] = useState<string[] | null>(null)
   const [evidence, setEvidence] = useState<Turn>()
   const [notice, notify] = useState('')
@@ -162,6 +177,7 @@ export default function App() {
   const chat = chats.find((c) => c.id === current)
   const turns = chat?.turns ?? []
   const home = !turns.length && !busy
+  useEffect(() => setIncludeHistory(false), [provider?.id])
   const reflection = reflections[date.getDay()]
   const { civil, coptic } = calendar(date)
   // A slow status response should not turn an early keystroke into a choice
@@ -355,6 +371,10 @@ export default function App() {
       return
     }
     if (onlineUnavailable) return
+    if (!local && provider?.paid && (!dev || !menu)) {
+      setError('Reconnect to check the paid model or switch back to a free model in Settings.')
+      return
+    }
     if (local && offline.state !== 'ready') {
       setError(offline.message || 'Set up CopticGPT Offline to ask questions on this device.')
       return
@@ -397,6 +417,7 @@ export default function App() {
           history: provider ? [] : history,
           replyLanguage,
           model,
+          reasoning: provider ? undefined : reasoning,
           consent: provider ? permission.replace('custom/' + provider.id + '/', 'custom/') : permission,
         },
         controller.signal,
@@ -424,7 +445,7 @@ export default function App() {
       const reply = provider
         ? await completeWithProvider(
             prepared,
-            { consent: permission, history, workflow: mode, replyLanguage },
+            { consent: permission, history, workflow: mode, replyLanguage, menu, reasoning },
             controller.signal,
           )
         : prepared
@@ -666,8 +687,9 @@ export default function App() {
             {restricted && !provider && (
               <p>Some models may be unavailable. Web search is off with this setting.</p>
             )}
+            {dev && <DevReasoners menus={serverStatus.paidMenus} {...reasoningSettings} />}
             <InstallApp />
-            <ProviderSettings />
+            {!provider?.paid && <ProviderSettings />}
             <OfflineModel />
             {!provider && status.model && (
               <>
@@ -697,10 +719,11 @@ export default function App() {
                       ) : null}
                     </>
                   ) : null}
-                  Only free text models are listed. Automatic lets OpenRouter choose. Capacity and privacy
-                  filters can limit availability.{' '}
-                  {selected && !selected.reasoning ? 'This model has no adjustable reasoning setting.' : ''}
+                  This list uses free models. Automatic lets OpenRouter choose. Capacity and privacy filters
+                  can limit availability.{' '}
+                  {selected && !selected.menu ? 'This model has no adjustable reasoning setting.' : ''}
                 </p>
+                {selected && <ReasoningPicker id={selected.id} menu={selected.menu} {...reasoningSettings} />}
               </>
             )}
             <label className="row">
@@ -835,7 +858,9 @@ export default function App() {
       {local
         ? 'On this device'
         : provider
-          ? 'Your provider’s data terms apply'
+          ? provider.paid
+            ? 'Paid · ' + provider.paid.name
+            : 'Your provider’s data terms apply'
           : restricted
             ? 'Limited retention requested'
             : 'AI providers may save your questions'}{' '}
@@ -1096,7 +1121,9 @@ export default function App() {
                 <span />
               </div>
               <h1>Peace be with you</h1>
-              <p className="intro">An AI Coptic Servant here to help you on your journey in the Coptic Orthodox Faith.</p>
+              <p className="intro">
+                An AI Coptic Servant here to help you on your journey in the Coptic Orthodox Faith.
+              </p>
               {composer}
               {privacy}
               {error && (

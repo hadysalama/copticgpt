@@ -203,17 +203,19 @@ test('Deep fallback keeps the verified pages and shows evidence before either mo
       ['A', 'B'],
     )
     efforts.push(data.reasoning.effort)
-    return data.reasoning.effort === 'high' ? new Response(null, { status: 503 }) : reply([1, 2])
+    return efforts.length === 1 ? new Response(null, { status: 503 }) : reply([1, 2])
   })
   const result = await research(question, [], {
     ...options,
+    model: { ...options.model, menu: { choices: ['high', 'low'] } },
+    reasoning: 'high',
     evidence: (ps) => seen.push(ps.map((p) => p.source).join(',')),
     fathers: async () => [
       { source: 'A', text: 'One' },
       { source: 'B', text: 'Two' },
     ],
   })
-  assert.deepEqual(efforts, ['high', 'low'])
+  assert.deepEqual(efforts, ['high', 'high'])
   assert.deepEqual(result.result?.sources, ['A', 'B'])
   assert(result.tools.includes('Retried in CopticGPT'))
 })
@@ -258,11 +260,8 @@ test('the preview leaves output length to the provider in every workflow', async
     })
     assert.equal(state.result?.sources[0], 'A')
   }
-  assert.deepEqual(budgets, [
-    { effort: 'none', exclude: true },
-    { effort: 'minimal', exclude: true },
-    { effort: 'low', exclude: true },
-  ])
+  // A model without a declared menu keeps its own native behavior in all modes.
+  assert.deepEqual(budgets, [undefined, undefined, undefined])
 })
 
 test('personal support uses one direct answer with zero lookups, even with Web enabled', async (t) => {

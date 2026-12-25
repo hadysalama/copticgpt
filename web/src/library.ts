@@ -1,5 +1,6 @@
 // Only the study notes and their public source links belong in the client.
 import { orthodoxyGuides } from './orthodoxyGuides.ts'
+import { pastoralIntent } from './pastoral.ts'
 export interface Guide {
   id: string
   topic: string
@@ -261,18 +262,15 @@ export function safetyAnswer(question: string): Turn | undefined {
     }
   }
 }
-export function confessionSupport(question: string): Turn | undefined {
-  if (
-    /\b(?:confessors?|fathers? of confessions?|spiritual father)\b/i.test(question) &&
-    /\b(?:leave|chang\w*|switch\w*|hurt\w*|harsh|rude|mean|dismiss\w*|uncomfortable|unsafe|another|different|unkind)\b/i.test(
-      question,
-    )
-  ) {
+export function confessionSupport(question: string, replyLanguage = ''): Turn | undefined {
+  if (pastoralIntent(question) === 'confessor') {
+    const arabic = replyLanguage ? replyLanguage === 'ar' : /\p{Script=Arabic}/u.test(question)
     return {
       kind: 'Guide',
       question,
-      answer:
-        'It hurts to feel dismissed when you’re asking for spiritual guidance. You can speak privately with another priest you trust about changing your father of confession. You don’t need to share the details of your confession to ask for help.\n\nYou might say, “Abouna, I’m finding it hard to speak openly in confession. Could you help me understand how to make a change?”\n\nThe Southern US Diocese names several options when the relationship is strained, including seeking another confessor or asking the bishop for guidance. If speaking to your current priest feels unsafe, seek help from someone else first. [1]',
+      answer: arabic
+        ? 'من المؤلم أن تشعر بأنك غير مسموع وأنت تطلب إرشادًا روحيًا. يمكنك أن تتحدث على انفراد مع كاهن آخر تثق به بشأن تغيير أب اعترافك، من دون أن تذكر تفاصيل اعترافك.\n\nيمكنك أن تقول له «يا أبونا، أجد صعوبة في الكلام بصراحة في الاعتراف. هل تساعدني في معرفة كيف أغيّر أب اعترافي؟»\n\nتذكر إيبارشية جنوبي الولايات المتحدة أن من الخيارات المتاحة عند توتر العلاقة طلب أب اعتراف آخر أو استشارة الأسقف. إذا لم تشعر بالأمان في الحديث مع كاهنك الحالي، فاطلب المساعدة من شخص آخر أولًا. [1]'
+        : 'It hurts to feel dismissed when you’re asking for spiritual guidance. You can speak privately with another priest you trust about changing your father of confession. You don’t need to share the details of your confession to ask for help.\n\nYou might say, “Abouna, I’m finding it hard to speak openly in confession. Could you help me understand how to make a change?”\n\nThe Southern US Diocese names several options when the relationship is strained, including seeking another confessor or asking the bishop for guidance. If speaking to your current priest feels unsafe, seek help from someone else first. [1]',
       sources: ['Coptic Orthodox Diocese of the Southern United States · Confession and spiritual guidance'],
       links: ['https://qa.suscopts.org/index.php?catid=83&qid=1339'],
     }

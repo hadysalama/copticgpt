@@ -1,7 +1,6 @@
 import { confessionSupport, localAnswer, type Turn } from '../web/src/library.ts'
 import { modernSelection } from '../web/src/commentary.ts'
 import { parseVerse } from './verses.ts'
-import { intent } from './routing.ts'
 import type { Passage } from './pinecone.ts'
 
 // Handwritten study material for use even if the model is unavailable.
@@ -61,10 +60,8 @@ export function reading(
   direct: boolean,
   replyLanguage = '',
 ): Turn | undefined {
-  if (direct || intent(question).personal) {
-    const response = confessionSupport(question)
-    if (response) return response
-  }
+  const support = confessionSupport(question, replyLanguage)
+  if (support) return support
   const verse = parseVerse(question)
   if (verse && notes.has(verse.key)) {
     const entries = commentaryReadings(question, replyLanguage)

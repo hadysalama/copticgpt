@@ -9,7 +9,7 @@ import { comparisonQueries } from './compare.ts'
 import { dayReadings, synaxariumDay } from './synaxarium.ts'
 import { readService, requestedService } from './services.ts'
 import { normalize, tokens } from './terms.ts'
-import { intent } from './routing.ts'
+import { intent, privateTopic } from './routing.ts'
 import { broadCommentary } from '../web/src/commentary.ts'
 import { webSearch } from './web.ts'
 import type { Turn } from '../web/src/library.ts'
@@ -318,13 +318,8 @@ export async function research(question: string, history: Turn[], options: Optio
       }
     })
     .addNode('library', async ({ call, tools, passages }) => {
-      // When someone asks for sources in a personal situation, look up the
-      // topic or verse only. Keep their account out of external search tools.
       const query = request.personal
-        ? (verse?.label ??
-          (/confess|اعتراف/i.test(question)
-            ? 'Coptic Orthodox guidance on changing a spiritual father'
-            : 'Coptic Orthodox pastoral care and spiritual guidance'))
+        ? privateTopic(question, verse?.label)
         : call?.name === 'search_library'
           ? call.query
           : (verse?.label ?? question)

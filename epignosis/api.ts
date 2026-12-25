@@ -11,6 +11,7 @@ import {
   toolCaller,
 } from './models.ts'
 import { research, sourceLinks } from './research.ts'
+import { intent, privateTopic } from './routing.ts'
 import express, { type ErrorRequestHandler } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { appendFile, mkdir } from 'node:fs/promises'
@@ -168,9 +169,10 @@ export function createApp(env: NodeJS.ProcessEnv) {
         return
       }
       const verse = parseVerse(question)
+      const query = intent(question).personal ? privateTopic(question, verse?.label) : question
       const exact =
-        pc && verse && asksForFathers(question) ? await pc.fathers(verse.key, question).catch(() => []) : []
-      const hits = exact.length ? exact : await Promise.resolve(search.search(question)).catch(() => null)
+        pc && verse && asksForFathers(question) ? await pc.fathers(verse.key, query).catch(() => []) : []
+      const hits = exact.length ? exact : await Promise.resolve(search.search(query)).catch(() => null)
       if (!hits) {
         res.sendStatus(503)
         return
@@ -324,7 +326,9 @@ export function createApp(env: NodeJS.ProcessEnv) {
         replyLanguage,
         allowRetention,
       }
-      const state = agent
+      // Older clients omit agent. Keep their personal questions on the same
+      // protected route rather than sending the whole story to the index.
+      const state = agent || intent(question).personal
         ? await research(question, prior, {
             ...options,
             web,

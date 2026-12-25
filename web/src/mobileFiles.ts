@@ -55,7 +55,13 @@ function valid(input: Partial<LibraryOffer>): input is LibraryOffer {
 }
 
 export async function releaseOffer(offer: LibraryOffer, reader: Reader = library) {
-  await reader.finish({ id: offer.id }).catch(() => {})
+  try {
+    await reader.finish({ id: offer.id })
+  } catch {
+    // A suspended WebView can lose a bridge reply. Releasing by ID is safe
+    // even if Files has already supplied a different selection.
+    await reader.finish({ id: offer.id }).catch(() => {})
+  }
 }
 
 // A cloud document provider can stall even after the user taps Cancel.
@@ -75,7 +81,7 @@ async function untilCanceled<T>(pending: Promise<T>, signal: AbortSignal) {
 }
 
 // Copy one bounded part across the native bridge at a time. The native
-// plugin holds a read-only snapshot and supplies no path to the WebView.
+// plugin holds read-only access and supplies no path to the WebView.
 // The normal worker will verify the archive before the old index is replaced.
 export async function openedLibrary(
   offer: LibraryOffer,
@@ -111,41 +117,60 @@ export async function openedLibrary(
   }
 }
 
-export function listenForLibrary(accept: (offer: LibraryOffer) => void, fail: () => void) {
-  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('OfflineLibrary')) return
+const libraryError = 'Could not open the library. Try importing it from Files.'
+
+export function listenForLibrary(
+  accept: (offer: LibraryOffer | undefined) => void,
+  fail: (message: string) => void,
+  provider?: Pick<Incoming, 'pending' | 'finish' | 'addListener'>,
+  page?: EventTarget & { readonly hidden: boolean },
+) {
+  if (!provider && (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('OfflineLibrary'))) return
+  const source = provider ?? library
+  const visibility = page ?? document
   let live = true
   let seen = ''
   let ticket = 0
   async function check(event?: { error?: string }) {
     if (!live) return
-    if (event?.error) fail()
+    if (event?.error) {
+      if (event.error === 'multiple') fail('Open one Epignosis library at a time from Files.')
+      else if (event.error === 'busy') fail('Finish or cancel the current import before opening another library.')
+      else if (event.error === 'expired') fail('The library selection expired. Open the file again.')
+      else fail(libraryError)
+    }
     const job = ++ticket
     try {
-      const offer = await library.pending()
-      if (!live || job !== ticket || !offer?.id || seen === offer.id) return
-      seen = offer.id
-      if (valid(offer)) accept(offer)
-      else {
-        await library.finish({ id: seen }).catch(() => {})
-        if (live) fail()
+      const offer = await source.pending()
+      if (!live || job !== ticket || seen === offer?.id) return
+      if (!offer?.id || !valid(offer)) {
+        if (seen) accept(undefined)
+        seen = ''
+        if (offer?.id) {
+          void source.finish({ id: offer.id }).catch(() => {})
+          fail(libraryError)
+        }
+        return
       }
+      seen = offer.id
+      accept(offer)
     } catch {
-      if (live) fail()
+      if (live && job === ticket) fail(libraryError)
     }
   }
-  const listener = library.addListener('available', check)
+  const listener = source.addListener('available', check)
   void listener
     .then(() => check())
     .catch(() => {
-      if (live) fail()
+      if (live) fail(libraryError)
     })
   const resume = () => {
-    if (!document.hidden) void check()
+    if (!visibility.hidden) void check()
   }
-  document.addEventListener('visibilitychange', resume)
+  visibility.addEventListener('visibilitychange', resume)
   return () => {
     live = false
-    document.removeEventListener('visibilitychange', resume)
+    visibility.removeEventListener('visibilitychange', resume)
     void listener.then((handle) => handle.remove()).catch(() => {})
   }
 }

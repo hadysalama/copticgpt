@@ -195,11 +195,7 @@ export default function App() {
   const [evidence, setEvidence] = useState<Turn>()
   const [notice, notify] = useState('')
   const [incoming, setIncoming] = useState<LibraryOffer>()
-  useEffect(
-    () =>
-      listenForLibrary(setIncoming, () => notify('Could not open the library. Try importing it from Files.')),
-    [],
-  )
+  useEffect(() => listenForLibrary(setIncoming, notify), [])
   useEffect(() => {
     if (incoming && !panel && !busy && !dictating) {
       setBookRef('')

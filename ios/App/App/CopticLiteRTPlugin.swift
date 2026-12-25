@@ -41,7 +41,7 @@ private actor NativeModels {
         var container = store.root
         try container.setResourceValues(values)
         try folder.setResourceValues(values)
-        let size = try copySelection(source, to: store.weights(id))
+        let size = try await copySelection(source, to: store.weights(id))
         try Task.checkCancellation()
         engine = nil
         let model = LocalModel(id: id, name: source.lastPathComponent, size: size)
@@ -56,14 +56,17 @@ private actor NativeModels {
         return model
     }
 
-    private func copySelection(_ source: URL, to destination: URL) throws -> Int {
+    private func copySelection(_ source: URL, to destination: URL) async throws -> Int {
+        try Task.checkCancellation()
         guard source.startAccessingSecurityScopedResource() else { throw ModelFailure.storage }
         defer { source.stopAccessingSecurityScopedResource() }
-        var error: NSError?
-        var result: Result<Int, Error> = .failure(ModelFailure.storage)
-        let coordinator = NSFileCoordinator(filePresenter: nil)
-        coordinator.coordinate(readingItemAt: source, options: .withoutChanges, error: &error) { url in
-            result = Result {
+        let metadata = try source.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        guard metadata.ubiquitousItemDownloadingStatus != .notDownloaded else { throw ModelFailure.storage }
+        let coordinator = CancellableFileRead()
+        return try await withTaskCancellationHandler(operation: {
+            try Task.checkCancellation()
+            return try coordinator.read(source) { url in
+                try Task.checkCancellation()
                 let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
                 guard values.isRegularFile == true, values.isSymbolicLink != true,
                       let size = values.fileSize, size > 32, size < 4_294_967_296 else { throw ModelFailure.file }
@@ -84,8 +87,7 @@ private actor NativeModels {
                 }
                 return size
             }
-        }
-        return try result.get()
+        }, onCancel: { coordinator.cancel() })
     }
 
     private func load(_ model: LocalModel) async throws -> Engine {

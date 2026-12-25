@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { saveMobileFile, openedLibrary } from '../web/src/mobileFiles.ts'
+import { listenForLibrary, saveMobileFile, openedLibrary, releaseOffer } from '../web/src/mobileFiles.ts'
 import { describeNativeModel, generateLocal, pickLocalModel } from '../web/src/mobileModel.ts'
 import { deviceReader } from '../web/src/mobileSpeech.ts'
 import { supportsSIMD } from '../web/src/modelAssets.ts'
@@ -153,6 +153,73 @@ test('opening an offline library reads bounded chunks, releases handles and reje
   )
   assert.equal(reads, 1)
   assert.equal(finished, 3)
+})
+
+test('Files openings replace expired offers and ignore stale native callbacks', async () => {
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  const seen: (string | undefined)[] = []
+  const failures: string[] = []
+  const released: string[] = []
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+  const offer = { id: 'old', name: 'old.e5pack', size: 2048 }
+  const next = { ...offer, id: 'next', name: 'next.e5pack' }
+  let emit!: (event: { error?: string }) => void
+  let removed = false
+  let pending: () => Promise<Partial<typeof offer>> = async () => offer
+  const stop = listenForLibrary(
+    (file) => seen.push(file?.id),
+    (message) => failures.push(message),
+    {
+      async addListener(event, fn) {
+        assert.equal(event, 'available')
+        emit = fn
+        return { async remove() { removed = true } }
+      },
+      pending: () => pending(),
+      async finish({ id }) { released.push(id) },
+    },
+    page,
+  )
+  await tick()
+  assert.deepEqual(seen, ['old'])
+  let late!: (file: typeof offer) => void
+  pending = () => new Promise((resolve) => { late = resolve })
+  page.dispatchEvent(new Event('visibilitychange'))
+  pending = async () => next
+  emit({})
+  await tick()
+  late(offer)
+  emit({ error: 'multiple' })
+  await tick()
+  assert.deepEqual(seen, ['old', 'next'])
+  assert.match(failures[0], /one Epignosis/)
+  pending = async () => ({})
+  emit({ error: 'expired' })
+  await tick()
+  assert.deepEqual(seen, ['old', 'next', undefined])
+  assert.match(failures[1], /expired/)
+  pending = async () => ({ ...offer, name: '../unsafe.e5pack' })
+  emit({ error: 'arbitrary private filename' })
+  await tick()
+  assert.deepEqual(released, ['old'])
+  assert(!failures.join('').includes('arbitrary private filename'))
+  stop?.()
+  emit({})
+  await tick()
+  assert(removed)
+  assert.deepEqual(released, ['old'])
+})
+
+test('retry cleanup by offer ID without releasing a newer selection', async () => {
+  const ids: string[] = []
+  await releaseOffer({ id: 'claimed', name: 'local.e5pack', size: 1024 }, {
+    async read() { throw new Error('No read without consent') },
+    async finish({ id }) {
+      ids.push(id)
+      if (ids.length === 1) throw new Error('Listener interrupted')
+    },
+  })
+  assert.deepEqual(ids, ['claimed', 'claimed'])
 })
 
 test('a canceled native import waits for cleanup and honors a commit already completed', async () => {

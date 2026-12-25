@@ -40,9 +40,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if !links.isEmpty {
             SceneDelegateProxy.shared.scene(scene, openURLContexts: links)
         }
-        if let url = URLContexts.first(where: { $0.url.isFileURL })?.url,
-           let controller = window?.rootViewController as? CopticBridgeController {
-            controller.library.receive(url)
+        let files = URLContexts.map(\.url).filter(\.isFileURL)
+        if !files.isEmpty, let controller = window?.rootViewController as? CopticBridgeController {
+            controller.library.receive(files)
         }
     }
 

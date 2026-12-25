@@ -5,6 +5,7 @@ import android.app.ActivityManager;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.StatFs;
 import android.provider.OpenableColumns;
 import android.util.AtomicFile;
 import androidx.activity.result.ActivityResultLauncher;
@@ -36,6 +37,7 @@ public class CopticLiteRTPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final Object lifecycle = new Object();
+    private boolean foreground = true;
     private boolean busy;
     private PluginCall picking;
     private ActivityResultLauncher<Intent> picker;
@@ -60,7 +62,7 @@ public class CopticLiteRTPlugin extends Plugin {
             }
             if (call == null) return;
             Uri uri = result.getData() == null ? null : result.getData().getData();
-            if (result.getResultCode() != Activity.RESULT_OK || uri == null) {
+            if (cancelled.get() || result.getResultCode() != Activity.RESULT_OK || uri == null) {
                 done();
                 call.resolve(new JSObject().put("installed", false));
                 return;
@@ -79,8 +81,10 @@ public class CopticLiteRTPlugin extends Plugin {
                 displayName = name;
             }
         } catch (IOException | IllegalArgumentException absent) {
-            // No completed import yet.
+            // Missing metadata is expected before the first import.
         }
+        // Leave the last model alone if the selection exists but could not be read.
+        if (model == null && selection.getBaseFile().exists()) return;
         // An interrupted copy has no active selection. Reclaim only our own staging files.
         File[] files = directory.listFiles();
         if (files != null) {
@@ -92,13 +96,21 @@ public class CopticLiteRTPlugin extends Plugin {
 
     private boolean begin(PluginCall call) {
         synchronized (lifecycle) {
-            if (busy || worker.isShutdown()) {
+            if (!foreground || busy || worker.isShutdown()) {
                 call.reject("Finish the current on-device task first.");
                 return false;
             }
             busy = true;
             cancelled.set(false);
             return true;
+        }
+    }
+
+    // A queued Capacitor call can reach us just as the Activity is destroyed.
+    private void submit(PluginCall call, Runnable work) {
+        synchronized (lifecycle) {
+            if (worker.isShutdown()) call.reject("Reopen the app to use the device model.");
+            else worker.execute(work);
         }
     }
 
@@ -117,18 +129,27 @@ public class CopticLiteRTPlugin extends Plugin {
 
     @PluginMethod
     public void status(PluginCall call) {
-        worker.execute(() -> call.resolve(details()));
+        submit(call, () -> call.resolve(details()));
     }
 
     @PluginMethod
     public void pick(PluginCall call) {
-        if (!begin(call)) return;
         synchronized (lifecycle) {
+            if (!begin(call)) return;
             picking = call;
         }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true);
         bridge.executeOnMainThread(() -> {
+            synchronized (lifecycle) {
+                if (picking != call) return;
+                if (!foreground || cancelled.get()) {
+                    picking = null;
+                    busy = false;
+                    call.resolve(new JSObject().put("installed", false));
+                    return;
+                }
+            }
             try {
                 picker.launch(intent);
             } catch (RuntimeException unavailable) {
@@ -156,15 +177,18 @@ public class CopticLiteRTPlugin extends Plugin {
                 size = meta.getLong(meta.getColumnIndexOrThrow(OpenableColumns.SIZE));
             }
             if (!LiteModelFile.allowed(name, size)) throw new IOException();
-            if (directory.getUsableSpace() < size + 128L * 1024 * 1024) {
+            long available = new StatFs(directory.getAbsolutePath()).getAvailableBytes();
+            if (!LiteModelFile.fitsStorage(size, available)) {
                 call.reject("Free enough Android storage for a private copy of this model.");
                 return;
             }
+            // Check before copying gigabytes. Keep the previous model on disk.
+            closeEngine();
+            checkMemory(size);
             try (InputStream input = resolver.openInputStream(uri)) {
                 LiteModelFile.copy(input, candidate, size, cancelled);
             }
             if (cancelled.get()) throw new CancellationException();
-            closeEngine();
             openEngine(candidate);
             // Commit only after successful initialization. The old file stays usable on failure.
             if (cancelled.get()) throw new CancellationException();
@@ -195,26 +219,32 @@ public class CopticLiteRTPlugin extends Plugin {
         }
     }
 
-    private void openEngine(File file) throws IOException {
+    private int checkMemory(long size) throws IOException {
+        if (cancelled.get()) throw new CancellationException();
         ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
         getContext().getSystemService(ActivityManager.class).getMemoryInfo(memory);
-        // Leave memory for the WebView, KV cache and model execution workspace.
-        long minimum = file.length() + Math.max(1024L * 1024 * 1024, file.length() / 2);
-        if (memory.lowMemory || memory.totalMem < minimum) throw new IOException();
-        int context = memory.totalMem < 6L * 1024 * 1024 * 1024 ? 2048 : 4096;
-        engine = new NativeGemma(file.getAbsolutePath(), context, file.length() >= 2L * 1024 * 1024 * 1024);
+        if (memory.lowMemory || !LiteModelFile.fitsMemory(size, memory.totalMem, memory.availMem,
+                memory.threshold)) throw new IOException();
+        return memory.totalMem < 6L * 1024 * 1024 * 1024 ? 2048 : 4096;
+    }
+
+    private void openEngine(File file) throws IOException {
+        long size = file.length();
+        engine = new NativeGemma(file.getAbsolutePath(), checkMemory(size), size >= 2L * 1024 * 1024 * 1024);
     }
 
     @PluginMethod
     public void generate(PluginCall call) {
         String system = call.getString("system", "");
         String prompt = call.getString("prompt", "");
+        call.getData().remove("system");
+        call.getData().remove("prompt");
         if (prompt.trim().isEmpty() || system.length() + prompt.length() > 12000) {
             call.reject("Provide a shorter question and context.");
             return;
         }
         if (!begin(call)) return;
-        worker.execute(() -> {
+        submit(call, () -> {
             try {
                 if (model == null || !model.isFile()) throw new IOException();
                 if (engine == null) openEngine(model);
@@ -264,7 +294,7 @@ public class CopticLiteRTPlugin extends Plugin {
     @PluginMethod
     public void unload(PluginCall call) {
         interrupt();
-        worker.execute(() -> {
+        submit(call, () -> {
             closeEngine();
             call.resolve();
         });
@@ -273,7 +303,7 @@ public class CopticLiteRTPlugin extends Plugin {
     @PluginMethod
     public void remove(PluginCall call) {
         interrupt();
-        worker.execute(() -> {
+        submit(call, () -> {
             closeEngine();
             if (model != null && model.exists() && !model.delete()) {
                 call.reject("Could not remove the model. Try again.");
@@ -287,18 +317,33 @@ public class CopticLiteRTPlugin extends Plugin {
     }
 
     @Override
+    protected void handleOnStart() {
+        synchronized (lifecycle) {
+            foreground = true;
+        }
+    }
+
+    @Override
     protected void handleOnStop() {
         synchronized (lifecycle) {
-            if (picking != null) return;
+            foreground = false;
+            // The system file picker can stop our Activity. Keep its pending
+            // result alive, but release any previously loaded model in memory.
+            if (picking == null) interrupt();
+            if (!worker.isShutdown()) worker.execute(this::closeEngine);
         }
-        interrupt();
-        worker.execute(this::closeEngine);
     }
 
     @Override
     protected void handleOnDestroy() {
-        interrupt();
-        worker.execute(this::closeEngine);
-        worker.shutdown();
+        synchronized (lifecycle) {
+            foreground = false;
+            picking = null;
+            interrupt();
+            if (!worker.isShutdown()) {
+                worker.execute(this::closeEngine);
+                worker.shutdown();
+            }
+        }
     }
 }

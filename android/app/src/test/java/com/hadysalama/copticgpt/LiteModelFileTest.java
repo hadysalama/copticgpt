@@ -1,6 +1,7 @@
 package com.hadysalama.copticgpt;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -42,6 +43,41 @@ public class LiteModelFileTest {
         assertFalse(LiteModelFile.allowed("gemma-4-E2B-it.gguf", 2481831936L));
         assertFalse(LiteModelFile.allowed("gemma.litertlm", LiteModelFile.MAX_SIZE + 1));
         assertFalse(LiteModelFile.allowed("gemma.litertlm", 0));
+    }
+
+    @Test
+    public void resourceChecksKeep64BitSizesAndHeadroomBeforeOpeningAnEngine() {
+        long mib = 1024L * 1024;
+        long gib = 1024 * mib;
+        long e4b = 3486040064L;
+        assertTrue(LiteModelFile.fitsStorage(4 * gib, 4 * gib + 128 * mib));
+        assertFalse(LiteModelFile.fitsStorage(4 * gib, 4 * gib + 128 * mib - 1));
+        assertFalse(LiteModelFile.fitsStorage(Long.MAX_VALUE, Long.MAX_VALUE));
+        assertTrue(LiteModelFile.fitsMemory(e4b, 8 * gib, 4 * gib, 512 * mib));
+        assertFalse(LiteModelFile.fitsMemory(e4b, 4 * gib, 4 * gib, 512 * mib));
+        assertFalse(LiteModelFile.fitsMemory(e4b, 8 * gib, 2 * gib, 512 * mib));
+        assertTrue(LiteModelFile.fitsMemory(343 * mib, 4 * gib, 2 * gib, 512 * mib));
+        assertFalse(LiteModelFile.fitsMemory(343 * mib, 4 * gib, 256 * mib, 512 * mib));
+    }
+
+    @Test
+    public void aLargeAdvertisedSizeDoesNotAllocateItsWeightInMemoryOrIgnoreMidCopyStop()
+            throws IOException {
+        File file = folder.newFile("candidate.litertlm");
+        AtomicBoolean cancel = new AtomicBoolean();
+        byte[] source = fixture("tf_lite_prefill_decode");
+        var stream = new ByteArrayInputStream(source) {
+            @Override public int read(byte[] bytes, int offset, int length) {
+                assertTrue(length <= 1024 * 1024);
+                int read = super.read(bytes, offset, Math.min(321, length));
+                if (pos > LiteModelFile.PREFIX) cancel.set(true);
+                return read;
+            }
+        };
+        assertThrows(CancellationException.class, () ->
+            LiteModelFile.copy(stream, file, 3486040064L, cancel));
+        assertEquals(LiteModelFile.PREFIX + 321, file.length());
+        assertTrue(stream.available() > 0);
     }
 
     @Test

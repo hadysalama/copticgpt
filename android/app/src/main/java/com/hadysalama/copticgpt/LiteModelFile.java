@@ -15,10 +15,25 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class LiteModelFile {
     static final long MAX_SIZE = 4L * 1024 * 1024 * 1024;
     static final int PREFIX = 16 * 1024;
+    private static final long MIB = 1024L * 1024;
     private static final String UNSUPPORTED =
         "Choose a native CPU .litertlm file from Google AI Edge Gallery, up to 4 GiB.";
 
     private LiteModelFile() {}
+
+    // A second file stages a replacement until the new engine has opened.
+    // Never rely on Android clearing other apps' caches to make it fit.
+    static boolean fitsStorage(long size, long free) {
+        return size >= PREFIX && size <= MAX_SIZE && free >= size + 128 * MIB;
+    }
+
+    static boolean fitsMemory(long size, long total, long available, long lowThreshold) {
+        if (size < PREFIX || size > MAX_SIZE || available < lowThreshold) return false;
+        // Weights are file-backed. Allow for the WebView, context and CPU workspace,
+        // and avoid starting when the device is already close to memory pressure.
+        return total >= size + Math.max(1024 * MIB, size / 2) &&
+            available - lowThreshold >= Math.max(512 * MIB, size / 2);
+    }
 
     static boolean allowed(String name, long size) {
         if (!DocumentPolicy.validName(name) || size < PREFIX || size > MAX_SIZE) return false;
@@ -60,6 +75,7 @@ final class LiteModelFile {
                 out.write(buffer, 0, n);
                 copied += n;
             }
+            if (cancelled.get()) throw new CancellationException();
             if (input.read() != -1) throw new IOException(UNSUPPORTED);
             out.getFD().sync();
         }

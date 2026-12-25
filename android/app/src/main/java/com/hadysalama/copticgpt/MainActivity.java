@@ -1,6 +1,7 @@
 package com.hadysalama.copticgpt;
 
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 
@@ -15,7 +16,9 @@ public class MainActivity extends BridgeActivity {
         if (library) setIntent(new Intent(Intent.ACTION_MAIN));
         registerPlugin(CopticFilesPlugin.class);
         registerPlugin(OfflineLibraryPlugin.class);
-        registerPlugin(CopticLiteRTPlugin.class);
+        // In 0.21.0 both liblitertlm_jni.so binaries were built for API 26.
+        // Older phones retain the other tools without advertising this engine.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) registerPlugin(CopticLiteRTPlugin.class);
         registerPlugin(CopticSpeechPlugin.class);
         super.onCreate(state);
         if (bridge == null) return;

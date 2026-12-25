@@ -3,13 +3,14 @@
 See docs/OFFLINE-CHROMA.md. No hosted client, model download or network API.
 """
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 import gzip
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -28,13 +29,18 @@ VECTOR_FORMAT = 'epignosis-e5-v1'
 PROBES = ['How is the Incarnation explained?', 'كيف شرح الآباء معنى القيامة؟', 'prayer and fasting']
 
 
-def configure(home):
+def private_path(home):
     home = Path(home).resolve(strict=True)
     repo = Path(__file__).resolve().parents[1]
     if home.is_relative_to(repo) or home.stat().st_mode & 0o077:
         raise ValueError('Expected a private directory outside the project.')
     if hasattr(os, 'getuid') and home.stat().st_uid != os.getuid():
         raise ValueError('Wrong directory owner.')
+    return home
+
+
+def configure(home):
+    home = private_path(home)
     os.umask(0o077)
     os.chdir(home)
     # Set these before importing any runtime. Only explicit, pinned files are used.
@@ -239,9 +245,69 @@ def export_e5(home, db, collection, encoder, *, verify_only=False):
         return report
 
 
-def build(db, collection, total, encoder, *, limit=None):
+@contextmanager
+def prior_snapshot(previous, home):
+    """Open a verified, complete earlier collection without migrating the original."""
+    import chromadb
+    from chromadb.config import Settings
+    if previous == home or not (previous / 'chroma').is_dir():
+        raise ValueError('Use a separate completed snapshot as the vector source')
+    for name in ('library.sqlite', 'library.jsonl.gz', 'chroma'):
+        if (previous / name).is_symlink():
+            raise ValueError('Expected a local snapshot')
+    if any(f.is_symlink() for f in (previous / 'chroma').rglob('*')):
+        raise ValueError('Unexpected link in Chroma data')
+    with closing(sqlite3.connect((previous / 'library.sqlite').as_uri() + '?mode=ro', uri=True)) as old:
+        info, digest = metadata(old)
+        verify_pack(old, previous)
+        # Even opening a Chroma client can migrate internal data in place.
+        with tempfile.TemporaryDirectory(dir=home) as tmp:
+            target = shutil.copytree(previous / 'chroma', Path(tmp) / 'chroma')
+            with chromadb.PersistentClient(path=str(target), settings=Settings(anonymized_telemetry=False)) as client:
+                collection = client.get_collection(name=COLLECTION, embedding_function=None)
+                if collection.metadata != dict(snapshot=digest, model=REVISION, dimensions=DIM, window=WINDOW):
+                    raise ValueError('Previous Chroma revision or fingerprint mismatch')
+                verify_ids(collection, old, info['records'])
+                yield old, collection
+
+
+def encode_batch(db, batch, encoder, previous=None):
+    """Carry across only exact record matches. Preserve new archive order."""
+    if previous is None:
+        return encoder.encode([text for _, text in batch]), 0
+    import numpy as np
+    old, collection = previous
+    keys = [key for key, _ in batch]
+    placeholders = ','.join('?' for _ in keys)
+    query = f'SELECT id,title,body,locations,topics FROM docs WHERE id IN ({placeholders})'
+    known = {key: fields for key, *fields in old.execute(query, keys)}
+    if not known:
+        return encoder.encode([text for _, text in batch]), 0
+    current = {key: fields for key, *fields in db.execute(query, keys)}
+    if any(current.get(key) != fields for key, fields in known.items()):
+        raise ValueError('Changed content under a reused record ID')
+    rows = collection.get(ids=list(known), include=['embeddings'])
+    order = {key: i for i, key in enumerate(rows['ids'])}
+    values = np.asarray(rows['embeddings'], dtype=np.float32)
+    if (set(order) != set(known) or values.shape != (len(known), DIM) or not np.isfinite(values).all()
+            or (np.abs(np.linalg.norm(values, axis=1) - 1) > .001).any()):
+        raise ValueError('Invalid prior embeddings')
+    result = np.empty((len(batch), DIM), dtype=np.float32)
+    new = []
+    for i, key in enumerate(keys):
+        if key in order:
+            result[i] = values[order[key]]
+        else:
+            new.append(i)
+    if new:
+        result[new] = encoder.encode([batch[i][1] for i in new])
+    return result, len(known)
+
+
+def build(db, collection, total, encoder, *, limit=None, previous=None):
     started = time.monotonic()
     added = 0
+    reused = 0
     existing = collection.count()
     if existing > total:
         raise ValueError('Unexpected existing vectors')
@@ -252,7 +318,8 @@ def build(db, collection, total, encoder, *, limit=None):
             batch = [(k, text) for k, text in batch if k not in done]
         if not batch:
             continue
-        vectors = encoder.encode([text for _, text in batch])
+        vectors, matched = encode_batch(db, batch, encoder, previous)
+        reused += matched
         collection.upsert(ids=[key for key, _ in batch], embeddings=vectors)
         added += len(batch)
         if added == len(batch) or added % 1024 < len(batch):
@@ -260,7 +327,8 @@ def build(db, collection, total, encoder, *, limit=None):
                                   seconds=round(time.monotonic() - started, 1))), flush=True)
     if not limit or collection.count() == total:
         verify_ids(collection, db, total)
-    return dict(indexed=collection.count(), total=total, added=added, seconds=round(time.monotonic() - started, 1))
+    return dict(indexed=collection.count(), total=total, added=added, reused=reused, encoded=added-reused,
+                seconds=round(time.monotonic() - started, 1))
 
 
 def terms(query):
@@ -304,6 +372,7 @@ def search(db, collection, encoder, query, limit, semantic_only=False):
 
 
 def run(args):
+    previous = private_path(args.reuse_from) if getattr(args, 'reuse_from', None) else None
     home = configure(args.home)
     with closing(sqlite3.connect((home / 'library.sqlite').as_uri() + '?mode=ro', uri=True)) as db:
         info, digest = metadata(db)
@@ -328,7 +397,8 @@ def run(args):
                 return dict(indexed=collection.count(), total=total, dimensions=DIM)
             encoder = E5(home)
             if args.command == 'build':
-                return build(db, collection, total, encoder, limit=args.limit)
+                with (prior_snapshot(previous, home) if previous else nullcontext()) as source:
+                    return build(db, collection, total, encoder, limit=args.limit, previous=source)
             if args.command in ('export-e5', 'verify-e5'):
                 return export_e5(home, db, collection, encoder, verify_only=args.command == 'verify-e5')
             if args.command == 'query':
@@ -348,6 +418,7 @@ def main():
     commands = cli.add_subparsers(dest='command', required=True)
     builder = commands.add_parser('build')
     builder.add_argument('--limit', type=int, help='Build the first N groups as a resumable sample')
+    builder.add_argument('--reuse-from', help='Copy exact matches from a previous complete private snapshot')
     commands.add_parser('verify-pack')
     commands.add_parser('verify')
     commands.add_parser('export-e5', help='Create a verified portable library.e5pack')

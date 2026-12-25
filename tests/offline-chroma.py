@@ -81,6 +81,29 @@ with tempfile.TemporaryDirectory(dir=home) as folder:
                 result = collection.get(**kwargs)
                 return {key: result[key][::-1] for key in ('ids', 'embeddings')}
         assert next(local.vector_blocks(Reordered(), db))[1].tobytes() == vectors.tobytes()
+        class OnlyNew:
+            def encode(self, batch):
+                assert batch == ['new topic']
+                return encoder.encode(batch)
+        mixed = [('a', texts[1]), ('new', 'new topic'), ('c', texts[0])]
+        carried, reused = local.encode_batch(db, mixed, OnlyNew(), (db, Reordered()))
+        assert reused == 2
+        cached = collection.get(ids=['a', 'c'], include=['embeddings'])
+        for i in (0, 2):
+            before = cached['embeddings'][cached['ids'].index(mixed[i][0])]
+            assert np.allclose(carried[i], before)
+        assert np.allclose(carried[1], encoder.encode(['new topic'])[0])
+        changed = sqlite3.connect(':memory:')
+        db.commit()
+        db.backup(changed)
+        changed.execute("UPDATE docs SET body='a different reading' WHERE id='c'")
+        try:
+            local.encode_batch(changed, mixed, OnlyNew(), (db, Reordered()))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Changed book content was assigned an old vector')
+        changed.close()
         probes = encoder.encode(['fasting and prayer in church', 'عمل الخبز'], query=True)
         cosines = probes @ (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).T
         assert np.argmax(cosines, axis=1).tolist() == [1, 2]

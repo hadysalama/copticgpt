@@ -67,6 +67,19 @@ curl -fsSL --proto '=https' "$BASE/onnx/model_quantized.onnx" -o "$STORE/model/m
 "$PY" -B scripts/offline-chroma.py "$STORE" verify
 ```
 
+### Update an existing library
+
+Export into a fresh private folder and give it the same pinned model files. Close the previous store before starting the update. For example, if `$PREVIOUS` contains the earlier verified snapshot, run
+
+```sh
+"$PY" -B scripts/offline-chroma.py "$STORE" build --reuse-from "$PREVIOUS"
+"$PY" -B scripts/offline-chroma.py "$STORE" verify
+"$PY" -B scripts/offline-chroma.py "$STORE" export-e5
+"$PY" -B scripts/offline-chroma.py "$STORE" verify-e5
+```
+
+The builder verifies the old text archive, record IDs and model settings. It opens a temporary copy of the previous Chroma collection to avoid migrating the original. A record can reuse its vector only when its ID, title, text, topics and location labels all match. A changed record with the same ID stops the build. The final report separates reused vectors from newly encoded ones. Allow space for both snapshots and a temporary copy of the previous `chroma/` directory.
+
 Run one process per store at a time. The first command builds a small resumable sample. The second adds any missing vectors. Each batch upserts up to 128 groups. Rerun the second command after an interruption. Verification reopens the collection and checks the exact set of IDs. A count alone cannot establish readiness. Use a fresh directory if the source receipt, embedding model or grouping scheme changes.
 
 Each vector covers one representative topic from `scripts/groups.ts`. This is the title, an excerpt and prominent terms. The [multilingual E5 model](https://huggingface.co/intfloat/multilingual-e5-small) runs on one CPU inference thread. It receives the appropriate query or passage prefix, at most 128 tokens and attention-mask-aware mean pooling. Each output is a normalized 384-component vector searched with cosine distance. Exact wording and page labels come from the full SQLite copy. A topic can omit detail from a longer passage, so default search combines the two rankings using reciprocal rank fusion.

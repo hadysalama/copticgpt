@@ -1,4 +1,5 @@
-// Run after npm run build. Optional BOOK_PACK is the private 950-title snapshot.
+// Run after npm run build. BOOK_PACK imports a real private snapshot.
+// For an updated pack, set BOOK_SNAPSHOT to the matching library.sqlite.
 // Add --expanded when testing the separately verified four-edition supplement.
 // Optional SEMANTIC_FILES is a local mirror of the pinned search assets.
 // No user text, file names or model prompts are sent to a server.
@@ -14,6 +15,24 @@ const full = process.env.BOOK_PACK
 const mirror = full?.endsWith('.e5pack') && process.env.SEMANTIC_FILES
 const expanded = process.argv.includes('--expanded')
 if (expanded) assert(full, 'Set BOOK_PACK to the expanded local snapshot')
+function expectedCounts() {
+  if (!process.env.BOOK_SNAPSHOT)
+    return expanded
+      ? { titles: 954, records: 53988, passages: 268020 }
+      : { titles: 950, records: 53583, passages: 266004 }
+  assert(full && process.env.BOOK_SNAPSHOT.endsWith('/library.sqlite'))
+  const { DatabaseSync } = require('node:sqlite')
+  const db = new DatabaseSync(resolve(process.env.BOOK_SNAPSHOT), { readOnly: true })
+  try {
+    const row = db.prepare('SELECT format,titles,records,passages FROM snapshot').get()
+    assert.equal(row.format, 'epignosis-library-v1')
+    assert.equal(db.prepare('SELECT count(*) n FROM docs').get().n, row.records)
+    return row
+  } finally {
+    db.close()
+  }
+}
+const counts = expectedCounts()
 const archive = (count = 2, rows = count) => {
   const en = {
     title: 'Example English',
@@ -192,9 +211,9 @@ async function main() {
         clearInterval(progress)
       }
       const { meta, parts } = await summary()
-      assert.equal(meta.titles, expanded ? 954 : 950)
-      assert.equal(meta.records, expanded ? 53988 : 53583)
-      assert.equal(meta.passages, expanded ? 268020 : 266004)
+      assert.equal(meta.titles, counts.titles)
+      assert.equal(meta.records, counts.records)
+      assert.equal(meta.passages, counts.passages)
       assert.equal(meta.semantic, full.endsWith('.e5pack'))
       console.log(
         'Imported',
@@ -250,6 +269,13 @@ async function main() {
         assert.match(await headings.nth(1).textContent(), /Reflection on Sirach 24 .*p\. 1$/)
         await width()
         console.log('Arabic chapter openings, limited introduction and English meditation passed')
+      }
+      if (counts.titles >= 1003) {
+        await query('unmixed union')
+        const cyril = area.locator('.myBookAnswers details').filter({ hasText: 'Letter 39 to John' }).first()
+        assert.match(await cyril.locator('summary').textContent(), /p\. 252 · /)
+        assert.match(await cyril.locator('p').textContent(), /unmixed union/i)
+        console.log('Verified the printed page for Cyril of Alexandria, Letter 39')
       }
       for (const ref of ['ECF commentary on 1 John 5:16', '١ يوحنا ٥:١٦']) {
         await query(ref)

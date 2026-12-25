@@ -1,0 +1,165 @@
+export const bibleEditions = { en: 'World English Bible (WEB)', ar: 'Arabic Van Dyck' } as const
+export type BibleLanguage = keyof typeof bibleEditions
+export type BibleVerse = {
+  reference: string
+  text: string
+  book: string
+  chapter: number
+  verse: number
+  language: BibleLanguage
+}
+
+type Book = {
+  code: string
+  name: string
+  aliases: string[]
+  chapters: (string | null)[][]
+}
+type Edition = { books: Book[]; aliases: Map<string, Book> }
+
+const files = { en: '/bible/en.json.gz', ar: '/bible/ar.json.gz' }
+const editions = new Map<BibleLanguage, Promise<Edition>>()
+
+function fold(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[\p{M}\p{Cf}ـ]+/gu, '')
+    .replace(/[ٱأإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15))
+}
+
+function bookKey(value: string) {
+  return fold(value)
+    .trim()
+    .replace(/^(?:first|i|1st)\b/, '1')
+    .replace(/^(?:second|ii|2nd)\b/, '2')
+    .replace(/^(?:third|iii|3rd)\b/, '3')
+    .replace(/^(?:fourth|iv|4th)\b/, '4')
+    .replace(/[.\s()]/g, '')
+}
+
+async function load(language: BibleLanguage): Promise<Edition> {
+  // Fixed app assets, pre-cached by the service worker. Neither queries nor
+  // references are included in a URL or sent to a provider.
+  const response = await fetch(files[language], { mode: 'same-origin', redirect: 'error' })
+  if (!response.ok) throw Error('Could not open the offline Bible pack.')
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  let json
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+    // Some hosts set Content-Encoding: gzip, so fetch already decoded it.
+    json = new TextDecoder().decode(bytes)
+  } else if (typeof DecompressionStream === 'function') {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+    json = await new Response(stream).text()
+  } else {
+    const { gunzipSync } = await import('fflate')
+    json = new TextDecoder().decode(gunzipSync(bytes))
+  }
+  const data: { language: string; books: Book[] } = JSON.parse(json)
+  if (data.language !== language || !data.books?.length) throw Error('Invalid offline Bible pack.')
+  const aliases = new Map<string, Book>()
+  for (const book of data.books) {
+    for (const name of [book.code, ...book.aliases]) aliases.set(bookKey(name), book)
+  }
+  return { books: data.books, aliases }
+}
+
+function edition(language: BibleLanguage) {
+  let pending = editions.get(language)
+  if (!pending) {
+    pending = load(language).catch((error) => {
+      editions.delete(language)
+      throw error
+    })
+    editions.set(language, pending)
+  }
+  return pending
+}
+
+export async function bibleBooks(language: BibleLanguage = 'en') {
+  const { books } = await edition(language)
+  return books.map(({ name, chapters }) => ({ name, chapters: chapters.length }))
+}
+
+function row(book: Book, chapter: number, verse: number, text: string, language: BibleLanguage): BibleVerse {
+  const label = book.code === 'PSX' ? book.name : `${book.name} ${chapter}`
+  return { reference: `${label}:${verse}`, text, book: book.name, chapter, verse, language }
+}
+
+/** One chapter, one verse or an inclusive range in a single chapter. */
+export async function lookupBible(reference: string, language: BibleLanguage = 'en'): Promise<BibleVerse[]> {
+  if (reference.length > 180) return []
+  const match = /^(.+?)\s*(\d{1,3})(?:\s*[:.：]\s*(\d{1,3})(?:\s*[-–—−]\s*(\d{1,3}))?)?$/u.exec(
+    fold(reference).trim(),
+  )
+  if (!match) return []
+  const { aliases } = await edition(language)
+  let book = aliases.get(bookKey(match[1]))
+  let chapter = Number(match[2])
+  // The WEB publishes Psalm 151 separately as a one-chapter book.
+  if (book?.code === 'PSA' && chapter === 151) {
+    book = aliases.get('psx')
+    chapter = 1
+  }
+  const verses = book?.chapters[chapter - 1]
+  if (!book || !verses) return []
+  const first = Number(match[3] ?? 1)
+  const last = Number(match[4] ?? match[3] ?? verses.length)
+  if (first < 1 || last < first || last > verses.length) return []
+  const matches: BibleVerse[] = []
+  for (let n = first; n <= last; n++) {
+    const text = verses[n - 1]
+    if (text) matches.push(row(book, chapter, n, text, language))
+  }
+  return matches
+}
+
+function words(value: string) {
+  return fold(value)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+// Build normalized text only for chapters reached by a keyword search.
+// Ordinary reading needs no second copy of the text.
+const searchText = new WeakMap<Book['chapters'][number], string[]>()
+
+/** All keywords must occur in the same verse. Allow attached Arabic particles. */
+export async function searchBible(
+  query: string,
+  language: BibleLanguage = 'en',
+  limit = 20,
+): Promise<BibleVerse[]> {
+  const terms = words(query).split(' ').filter(Boolean)
+  if (!terms.length || !Number.isFinite(limit) || limit < 1) return []
+  const needles = terms.map((term) => (language === 'ar' ? term : ' ' + term + ' '))
+  const { books } = await edition(language)
+  const matches: BibleVerse[] = []
+  let started = performance.now()
+  for (const book of books) {
+    for (const [c, verses] of book.chapters.entries()) {
+      // A first search can cover 38,000 verses. Let the UI paint between batches.
+      if (performance.now() - started > 16) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        started = performance.now()
+      }
+      let index = searchText.get(verses)
+      if (!index) {
+        index = verses.map((text) => {
+          if (!text) return ''
+          if (language === 'ar') return fold(text)
+          return ' ' + text.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' '
+        })
+        searchText.set(verses, index)
+      }
+      for (const [v, text] of verses.entries()) {
+        if (text && needles.every((term) => index[v].includes(term))) {
+          matches.push(row(book, c + 1, v + 1, text, language))
+          if (matches.length >= Math.floor(limit)) return matches
+        }
+      }
+    }
+  }
+  return matches
+}

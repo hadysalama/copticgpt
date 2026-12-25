@@ -1,0 +1,67 @@
+.offlineCalendar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 0.94rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  margin-block: 0 16px;
+}
+.calendarHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.calendarHeading button {
+  min-height: 44px;
+  padding-inline: 8px;
+  color: var(--accent);
+  font-weight: 650;
+}
+.calendarFields {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr) 4.3rem;
+  gap: 6px;
+}
+.offlineCalendar label {
+  display: block;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+.offlineCalendar input,
+.offlineCalendar select {
+  display: block;
+  margin-top: 4px;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px;
+  background: var(--card);
+  color: var(--text);
+  font:
+    400 1rem/1.4 Sans,
+    Arial,
+    sans-serif;
+}
+.offlineCalendar :is(input, select):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.calendarResult {
+  display: grid;
+  gap: 3px;
+  background: var(--shade);
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+.calendarResult strong {
+  color: var(--ink);
+}
+.offlineCalendar small {
+  color: var(--faded);
+  font-size: 0.87rem;
+}

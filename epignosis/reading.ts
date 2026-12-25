@@ -1,4 +1,4 @@
-import { localAnswer, type Turn } from '../web/src/library.ts'
+import { confessionSupport, localAnswer, type Turn } from '../web/src/library.ts'
 import { parseVerse } from './verses.ts'
 import type { Passage } from './pinecone.ts'
 
@@ -33,21 +33,9 @@ const notes = new Map([
   ],
 ])
 export function reading(question: string, passages: Passage[], direct: boolean): Turn | undefined {
-  if (
-    direct &&
-    /\b(?:confessors?|fathers? of confessions?|spiritual father)\b/i.test(question) &&
-    /\b(?:leave|chang\w*|switch\w*|hurt\w*|harsh|rude|mean|dismiss\w*|uncomfortable|unsafe|another|different|unkind)\b/i.test(
-      question,
-    )
-  ) {
-    return {
-      kind: 'Guide',
-      question,
-      answer:
-        'It hurts to feel dismissed when you’re asking for spiritual guidance. You can speak privately with another priest you trust about changing your father of confession. You don’t need to share the details of your confession to ask for help.\n\nYou might say, “Abouna, I’m finding it hard to speak openly in confession. Could you help me understand how to make a change?”\n\nThe Southern US Diocese names several options when the relationship is strained, including seeking another confessor or asking the bishop for guidance. If speaking to your current priest feels unsafe, seek help from someone else first. [1]',
-      sources: ['Coptic Orthodox Diocese of the Southern United States · Confession and spiritual guidance'],
-      links: ['https://qa.suscopts.org/index.php?catid=83&qid=1339'],
-    }
+  if (direct) {
+    const response = confessionSupport(question)
+    if (response) return response
   }
   const verse = parseVerse(question)
   const entries = verse && notes.get(verse.key)

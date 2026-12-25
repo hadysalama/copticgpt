@@ -1,4 +1,5 @@
-// Original study notes only. Keep the plugin's reference files out of the client.
+// Only the study notes and their public source links belong in the client.
+import { orthodoxyGuides } from './orthodoxyGuides.ts'
 export interface Guide {
   id: string
   topic: string
@@ -128,16 +129,36 @@ export const guides: Guide[] = [
     source: 'Liturgy of St. Basil · Liturgy of the Catechumens',
     href: worship,
   },
+  ...orthodoxyGuides,
 ]
 export const topics = [...new Set(guides.map((guide) => guide.topic))]
 const words = (text: string): string[] => text.toLowerCase().match(/[a-z]+|\d+/g) ?? []
 const ignored = new Set(
   words(
-    'the of please me about a an this tell it with what is are do does how why for i to in you can who was st through my and',
+    'the of please me about a an this tell it with what is are do does how why for i to in you can who was st through my and when where there would should could if orthodox coptic christian christians explain describe',
   ),
 )
 
+const searchFields = guides.map((guide) => {
+  const terms = new Set(words(guide.terms))
+  const title = new Set(words(guide.question))
+  const label = new Set(guide.id.startsWith('wico-') ? words(guide.source.split(' · ').at(-1)!) : [])
+  return { guide, terms, title, label }
+})
+const frequency = new Map<string, number>()
+for (const { terms, title, label } of searchFields) {
+  for (const w of new Set([...terms, ...title, ...label])) frequency.set(w, 1 + (frequency.get(w) ?? 0))
+}
+
 export function findGuides(question: string) {
+  const normalized = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, '')
+  const exact = guides.find((g) => g.question.toLowerCase().replace(/[?!.]+$/, '') === normalized)
+  if (exact) return [exact]
+  if (/^(?:(?:what is|about|explain) )?coptic orthodoxy$/.test(normalized))
+    return guides.filter((g) => g.id === 'wico-introduction')
   const citation = question.match(/\b((?:[123]\s*)?[a-z]+)\s+(\d+)\s*:\s*(\d+)/i)
   if (citation) {
     return guides.filter((guide) => {
@@ -152,14 +173,17 @@ export function findGuides(question: string) {
     })
   }
   const query = [...new Set(words(question))].filter((word) => !ignored.has(word) && !/^\d+$/.test(word))
-  return guides
-    .map((guide) => {
-      const keywords = words(guide.terms)
-      const title = words(guide.question)
-      const score = query.reduce(
-        (sum, word) => sum + (title.includes(word) ? 3 : keywords.includes(word) ? 1 : 0),
-        0,
-      )
+  return searchFields
+    .map(({ guide, title, label, terms }) => {
+      let score = 0
+      let matches = 0
+      for (const term of query) {
+        const field = label.has(term) ? 4 : title.has(term) ? 3 : terms.has(term) ? 2 : 0
+        if (!field) continue
+        matches++
+        score += field * Math.log(1 + guides.length / (frequency.get(term) ?? 1))
+      }
+      if (matches === 1 && query.length >= 4) score = 0
       return { guide, score }
     })
     .filter((item) => item.score > 0)
@@ -236,6 +260,24 @@ export function safetyAnswer(question: string): Turn | undefined {
     }
   }
 }
+export function confessionSupport(question: string): Turn | undefined {
+  if (
+    /\b(?:confessors?|fathers? of confessions?|spiritual father)\b/i.test(question) &&
+    /\b(?:leave|chang\w*|switch\w*|hurt\w*|harsh|rude|mean|dismiss\w*|uncomfortable|unsafe|another|different|unkind)\b/i.test(
+      question,
+    )
+  ) {
+    return {
+      kind: 'Guide',
+      question,
+      answer:
+        'It hurts to feel dismissed when you’re asking for spiritual guidance. You can speak privately with another priest you trust about changing your father of confession. You don’t need to share the details of your confession to ask for help.\n\nYou might say, “Abouna, I’m finding it hard to speak openly in confession. Could you help me understand how to make a change?”\n\nThe Southern US Diocese names several options when the relationship is strained, including seeking another confessor or asking the bishop for guidance. If speaking to your current priest feels unsafe, seek help from someone else first. [1]',
+      sources: ['Coptic Orthodox Diocese of the Southern United States · Confession and spiritual guidance'],
+      links: ['https://qa.suscopts.org/index.php?catid=83&qid=1339'],
+    }
+  }
+}
+
 export function localAnswer(question: string): Turn {
   const safety = safetyAnswer(question)
   if (safety) return safety
@@ -250,13 +292,18 @@ export function localAnswer(question: string): Turn {
       sources: [],
       related: ['read', 'agpeya', 'synaxarium'],
     }
+  const next = orthodoxyGuides.indexOf(guide)
+  const following = next >= 0 ? orthodoxyGuides[next + 1] : undefined
   return {
     question,
     kind: 'Guide',
     answer: guide.answer,
     sources: [guide.source],
-    related: guides
-      .filter((item) => item.topic === guide.topic && item !== guide)
+    ...(guide.href && { links: [guide.href] }),
+    related: [
+      ...(following ? [following] : []),
+      ...guides.filter((item) => item.topic === guide.topic && item !== guide && item !== following),
+    ]
       .map((item) => item.id)
       .slice(0, 2),
   }

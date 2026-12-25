@@ -21,7 +21,7 @@ Copy the non-secret settings you need from [the environment example](.env.exampl
 
 ## Web previews
 
-The [Tester preview](https://copticgpt-test-personaldev99.vercel.app) uses the reader interface intended for production. The [Dev preview](https://copticgpt-dev-personaldev99.vercel.app) shows diagnostics for the current request. Run `npm run stage` or `npm run stage -- --dev` on the Vercel project linked to personaldev99/copticgpt. Each deployment also prints a direct link that stays on that build.
+The [Tester preview](https://copticgpt-test.vercel.app) uses the reader interface intended for production. The [Dev preview](https://copticgpt-dev.vercel.app) shows diagnostics for the current request. Run `npm run stage` or `npm run stage -- --dev` on the Vercel project linked to personaldev99/copticgpt. Share the short addresses with readers. Each follows the latest verified deployment in its own stage.
 
 - **CopticGPT** answers everyday questions. **CopticAgent** can also make Word, PowerPoint and Excel files. **CopticDeepResearch** compares sources. All three decide when to use tools. Web search is optional.
 - **CopticGPT Offline** uses a downloaded model. Study guides are available without model setup.

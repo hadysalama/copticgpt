@@ -20,7 +20,7 @@ Chat history is enabled by default for new users. The current selection persists
 
 ## Staging
 
-Run `npm run stage` for Tester and `npm run stage -- --dev` for Dev on personaldev99/copticgpt. Both run tests, build, check the allowlist and verify image, bundle, stage and anonymous access. Tester updates both existing test aliases. Dev updates the dev alias only. Use `--promote <canonical-preview-url>` after the npm argument separator to roll an alias back within its own stage. Deployment URLs remain pinned. Each hostname has separate browser storage. Production always uses the tester interface. No public endpoint lists user requests.
+Run `npm run stage` for Tester and `npm run stage -- --dev` for Dev on personaldev99/copticgpt. Both run tests, build, check the allowlist and verify image, bundle, stage and anonymous access. Tester updates [copticgpt-test.vercel.app](https://copticgpt-test.vercel.app). Dev updates [copticgpt-dev.vercel.app](https://copticgpt-dev.vercel.app). Use `--promote <canonical-preview-url>` after the npm argument separator to roll an alias back within its own stage. Deployment URLs remain pinned. Each hostname has separate browser storage. Production always uses the tester interface. No public endpoint lists user requests.
 
 ### Diagnostics
 

@@ -1,6 +1,6 @@
 # CopticGPT on iPhone and iPad
 
-The current milestone is the web app in Safari and on the Home Screen. Use the [staging address](https://copticgpt-stage-personaldev99.vercel.app/) consistently. A different preview hostname has separate browser storage.
+The current milestone is the web app in Safari and on the Home Screen. Use the [staging address](https://copticgpt-test.vercel.app/) consistently. A different preview hostname has separate browser storage.
 
 ## Install before saving chats or downloading the model
 

@@ -1,6 +1,6 @@
 # CopticGPT on Android
 
-The current Android experience is an installable web app. Use the [staging address](https://copticgpt-stage-personaldev99.vercel.app/) consistently. Each hostname has its own storage. No Android package has been compiled or signed as part of this review.
+The current Android experience is an installable web app. Use the [staging address](https://copticgpt-test.vercel.app/) consistently. Each hostname has its own storage. No Android package has been compiled or signed as part of this review.
 
 ## Install and prepare for offline use
 

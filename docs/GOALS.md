@@ -1,6 +1,6 @@
 # CopticGPT project goals
 
-The staging milestone is a working [CopticGPT preview](https://copticgpt-stage-personaldev99.vercel.app) for English-first, multilingual study and practical church work. An app store release and formal Church endorsement are separate milestones. Keep the preview open without sign-in. Retain uncertainty and source attribution in every format.
+The staging milestone is a working [CopticGPT preview](https://copticgpt-test.vercel.app) for English-first, multilingual study and practical church work. An app store release and formal Church endorsement are separate milestones. Keep the preview open without sign-in. Retain uncertainty and source attribution in every format.
 
 ## Main agent
 
@@ -40,7 +40,7 @@ Rebuild the [private manifest](LIBRARY-MANIFEST.md) from a successful record aud
 
 ## Web-first update
 
-Use [the staging PWA](https://copticgpt-stage-personaldev99.vercel.app) while the web features are changing. Keep the earlier test alias on the same release. Honor a maximum monthly total of $50 across hosting, databases, inference and tools, for an audience of hundreds to thousands. Retain the zero-cost shared model route during staging. Validate any future funded route against measured tokens, retries, traffic and a shared hard limit before turning it on. Treat historical Custom GPT usage, plugin adoption and PWA diagnostics as independent data sources.
+Use [the staging PWA](https://copticgpt-test.vercel.app) while the web features are changing. Keep [Dev](https://copticgpt-dev.vercel.app) on its own release with diagnostic details. Honor a maximum monthly total of $50 across hosting, databases, inference and tools, for an audience of hundreds to thousands. Retain the zero-cost shared model route during staging. Validate any future funded route against measured tokens, retries, traffic and a shared hard limit before turning it on. Treat historical Custom GPT usage, plugin adoption and PWA diagnostics as independent data sources.
 
 Keep chats locally by default. Send previous turns only with a separate opt-in. The model selection workstream also covers low-cost providers and compatible PocketPal GGUF and Google LiteRT-LM imports. Track the limits of each browser and model. No store submission or native compilation is planned during web iteration.
 

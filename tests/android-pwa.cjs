@@ -3,7 +3,7 @@ const { chromium, devices } = require('playwright')
 const assert = require('node:assert/strict')
 const zip = require('jszip')
 const { readFile } = require('node:fs/promises')
-const base = new URL(process.env.PWA_URL || 'https://copticgpt-stage-personaldev99.vercel.app').origin
+const base = new URL(process.env.PWA_URL || 'https://copticgpt-test.vercel.app').origin
 const withModel = process.argv.includes('--model')
 
 async function main() {

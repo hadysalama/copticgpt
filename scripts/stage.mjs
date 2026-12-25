@@ -1,5 +1,6 @@
-// npm run stage                     Build, scan, deploy a preview and update the test alias.
-// npm run stage -- --promote <url>  Check an existing preview and update only the test alias.
+// npm run stage                     Publish the tester preview.
+// npm run stage -- --dev             Publish the developer preview.
+// npm run stage -- --promote <url>  Check an existing preview before updating its alias.
 import { spawnSync } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -8,8 +9,7 @@ const project = 'copticgpt'
 const scope = 'personaldev99'
 const dev = process.argv.includes('--dev')
 const tier = dev ? 'dev' : 'tester'
-const stage = dev ? 'copticgpt-dev-personaldev99.vercel.app' : 'copticgpt-stage-personaldev99.vercel.app'
-const previous = 'copticgpt-test-personaldev99.vercel.app'
+const stage = dev ? 'copticgpt-dev.vercel.app' : 'copticgpt-test.vercel.app'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const cli = process.env.VERCEL_CLI || 'vercel'
 
@@ -40,7 +40,7 @@ function json(output) {
 function previewURL(value) {
   if (
     !/^https:\/\/copticgpt-[a-z0-9-]+-personaldev99\.vercel\.app\/?$/.test(value) ||
-    [stage, previous].includes(new URL(value).hostname)
+    ['copticgpt-test.vercel.app', 'copticgpt-dev.vercel.app'].includes(new URL(value).hostname)
   ) {
     throw Error('Expected a CopticGPT preview deployment URL for personaldev99.')
   }
@@ -136,14 +136,13 @@ async function main(args) {
   const entry = await smoke(preview)
   // This is a preview alias assignment. Never run the CLI production promotion command.
   vercel('alias', 'set', preview, stage)
-  if (!dev) vercel('alias', 'set', preview, previous)
   const origin = 'https://' + stage
   for (let attempt = 1; ; attempt++) {
     try {
       if ((await smoke(origin)) !== entry || json(vercel('inspect', origin, '--json')).id !== info.id) {
         throw Error('The staging alias does not yet serve the selected preview.')
       }
-      console.log(`Verified anonymous staging site ${origin} using ${preview}`)
+      console.log(`Verified ${tier} preview at ${origin}`)
       return
     } catch (error) {
       if (attempt >= 5) throw error

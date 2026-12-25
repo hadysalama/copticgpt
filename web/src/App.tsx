@@ -45,6 +45,7 @@ import {
 import { ReasoningPicker } from './ReasoningPicker.tsx'
 import { DevReasoners } from './DevReasoners.tsx'
 import { CompanionGuide } from './CompanionGuide.tsx'
+import { OfflineGuide } from './OfflineGuide.tsx'
 import { OfflineModel } from './OfflineModel.tsx'
 import { completeWithProvider, type Prepared, useProvider, resetProvider } from './provider.ts'
 import { InstallApp } from './InstallApp.tsx'
@@ -94,6 +95,8 @@ type Panel =
   | 'About & privacy'
   | 'Today'
   | 'Choose a mode'
+  | 'Offline guide & tools'
+  | 'Offline models'
   | 'Share answer'
   | 'Report an answer'
   | 'Clear data'
@@ -135,6 +138,7 @@ export default function App() {
   const [chosen, setMode] = useState<Mode>()
   const [includeWeb, setWeb] = useState(false)
   const offline = useOffline()
+  const [offlineChoice, chooseOffline] = useState<string>()
   const provider = useProvider()
   const [serverStatus, setStatus] = useState<Status>({ model: null, index: 'guides', books: 0 })
   const [connection, setConnection] = useState<'connecting' | 'ready' | 'unavailable'>(
@@ -316,6 +320,8 @@ export default function App() {
             'About & privacy': 'about',
             Today: 'today',
             'Choose a mode': 'mode_picker',
+            'Offline guide & tools': 'offline_guide',
+            'Offline models': 'offline_models',
             'Share answer': 'share',
             'Report an answer': 'report',
             'Clear data': 'clear',
@@ -659,6 +665,29 @@ export default function App() {
           </>
         )
       }
+      case 'Offline models':
+        return <OfflineModel initial={offlineChoice} onGuide={() => open('Offline guide & tools')} />
+      case 'Offline guide & tools':
+        return (
+          <>
+            <OfflineGuide
+              chooseModel={(hash) => {
+                chooseOffline(hash)
+                open('Offline models')
+              }}
+            />
+            <button className="row" onClick={() => open('Study library')}>
+              <LibraryBig />
+              Browse study guides
+              <ChevronRight />
+            </button>
+            <button className="row" onClick={() => open('Today')}>
+              <CalendarDays />
+              Today in the Coptic calendar
+              <ChevronRight />
+            </button>
+          </>
+        )
       case 'Settings':
         return (
           <>
@@ -690,7 +719,7 @@ export default function App() {
             {dev && <DevReasoners menus={serverStatus.paidMenus} {...reasoningSettings} />}
             <InstallApp />
             {!provider?.paid && <ProviderSettings />}
-            <OfflineModel />
+            <OfflineModel onGuide={() => open('Offline guide & tools')} />
             {!provider && status.model && (
               <>
                 <label className="row">
@@ -784,7 +813,6 @@ export default function App() {
                 go('')
                 setChats([])
                 setSaved([])
-                setIncludeHistory(false)
                 setIncludeHistory(false)
               }}
             >
@@ -996,7 +1024,7 @@ export default function App() {
   )
   const setup = (
     <section className="offlineSetup">
-      <OfflineModel />
+      <OfflineModel onGuide={() => open('Offline guide & tools')} />
       <button className="row" onClick={() => open('Study library')}>
         <LibraryBig /> Browse study guides <ChevronRight />
       </button>

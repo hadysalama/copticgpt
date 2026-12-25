@@ -1,65 +1,172 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Download, Trash2, FileUp } from 'lucide-react'
-import { cancelDownload, installOffline, removeOffline, useOffline } from './offline.ts'
-import { modelSize, offlineCatalog } from './offlineCatalog.ts'
+import { cancelDownload, installOffline, removeOffline, useOffline, useFromFiles } from './offline.ts'
+import { modelSize, offlineCatalog, modelGroups, offlineFamilies } from './offlineCatalog.ts'
 import './offline.css'
 
-export function OfflineModel() {
+export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?: () => void } = {}) {
+  const sessionFile = useRef<HTMLInputElement>(null)
+  const [room, setRoom] = useState<number>()
+  useEffect(() => {
+    let live = true
+    navigator.storage
+      ?.estimate?.()
+      .then(({ quota, usage }) => {
+        if (live && quota && usage != null) setRoom(Math.max(0, quota - usage))
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
   const { state, message, progress, active } = useOffline()
-  const [choice, setChoice] = useState(active?.hash ?? offlineCatalog[0].hash)
+  const [choice, setChoice] = useState(initial ?? active?.hash ?? offlineCatalog[0].hash)
   const [file, setFile] = useState<File>()
   const selected = offlineCatalog.find((model) => model.hash === choice)
   const downloading = state === 'downloading'
   const blocked = downloading || state === 'running' || message === 'Checking device storage…'
   const gemma = selected?.name.startsWith('Gemma')
+  const e2b = offlineCatalog.find((m) => m.family?.id === 'gemma-4-e2b' && m.file.endsWith('-Q3_K_S.gguf'))
+  const choose = (hash: string) => {
+    setFile(undefined)
+    setChoice(hash)
+  }
+  const lite = selected?.lite
+  const unsupported = lite && !navigator.gpu
+  const limited = selected && room != null && room < selected.size
   return (
     <section className="offlineModel" aria-label="Offline model">
-      <strong>CopticGPT Offline</strong>
+      <div className="offlineHeading">
+        <strong>CopticGPT Offline</strong>
+        {onGuide && (
+          <button type="button" className="offlineAction" onClick={onGuide}>
+            Offline guide &amp; tools
+          </button>
+        )}
+      </div>
       {active && (
         <span>
-          Installed · {active.name} · {modelSize(active.size)}
+          {active.session ? 'In use for this session' : 'Installed'} · {active.name} ·{' '}
+          {modelSize(active.size)}
         </span>
       )}
       <label>
         On-device model
-        <select
-          value={choice}
-          disabled={blocked}
-          onChange={(event) => {
-            setFile(undefined)
-            setChoice(event.target.value)
-          }}
-        >
-          {offlineCatalog.map((model) => (
-            <option key={model.hash} value={model.hash}>
-              {model.name} · {modelSize(model.size)}
-            </option>
+        <select value={choice} disabled={blocked} onChange={(event) => choose(event.target.value)}>
+          {modelGroups.map((group) => (
+            <optgroup key={group.name} label={group.name}>
+              {group.models.map((model) => (
+                <option key={model.hash} value={model.hash}>
+                  {model.name} · {modelSize(model.size)}
+                </option>
+              ))}
+            </optgroup>
           ))}
           <option value="imported">Import a GGUF or LiteRT model</option>
         </select>
       </label>
+      {e2b && selected && !gemma && !active && !downloading && (
+        <button type="button" className="modelShortcut" disabled={blocked} onClick={() => choose(e2b.hash)}>
+          Explore Gemma 4 E2B-IT · {modelSize(e2b.size)}
+        </button>
+      )}
       {selected ? (
-        <p>
-          {selected.note}.{' '}
-          <a
-            href={'https://huggingface.co/' + selected.repo + '/tree/' + selected.revision}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {selected.repo.split('/')[0]} on Hugging Face
-          </a>
-          . Allow 10 MB extra for the runtime and additional space during setup.
-          {gemma && (
-            <>
-              {' '}
-              Review the{' '}
-              <a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener noreferrer">
-                Gemma terms
-              </a>{' '}
-              before downloading.
-            </>
+        <>
+          {selected.family && (
+            <div className="modelInfo">
+              <strong>{selected.name}</strong>
+              <span>
+                {modelSize(selected.size)} · {lite ? 'LiteRT · WebGPU' : 'GGUF · CPU'} · Text only
+              </span>
+              <p>{selected.family.description}</p>
+              <a href={selected.family.card} target="_blank" rel="noopener noreferrer">
+                Model card
+              </a>
+            </div>
           )}
-        </p>
+          <p>
+            {selected.note !== selected.family?.description ? selected.note.replace(/\.$/, '') + '. ' : ''}
+            <a
+              href={
+                selected.source ?? 'https://huggingface.co/' + selected.repo + '/tree/' + selected.revision
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {selected.repo.split('/')[0]} on Hugging Face
+            </a>
+            . Allow {lite ? '38' : '10'} MB extra for the runtime and additional space during setup.
+            {gemma && !selected.family && (
+              <>
+                {' '}
+                Review the{' '}
+                <a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener noreferrer">
+                  Gemma terms
+                </a>{' '}
+                before downloading.
+              </>
+            )}
+          </p>
+          {limited && (
+            <p role="alert">
+              This browser reports {modelSize(room!)} available.{' '}
+              {lite
+                ? 'Choose a smaller file.'
+                : 'Save the model to Files, then open it below without making a second copy.'}
+            </p>
+          )}
+          {selected.family && !lite && !downloading && active?.hash !== selected.hash && (
+            <div className="sessionModel">
+              <a
+                href={
+                  'https://huggingface.co/' +
+                  selected.repo +
+                  '/resolve/' +
+                  selected.revision +
+                  '/' +
+                  selected.file +
+                  '?download=true'
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                download
+              >
+                Save to Files
+              </a>
+              <button
+                type="button"
+                className="offlineAction"
+                disabled={blocked}
+                onClick={() => sessionFile.current?.click()}
+              >
+                Use from Files
+              </button>
+              <input
+                hidden
+                ref={sessionFile}
+                type="file"
+                aria-label="Model for this session"
+                accept=".gguf"
+                onChange={(e) => {
+                  const candidate = e.currentTarget.files?.[0]
+                  e.currentTarget.value = ''
+                  if (candidate) void useFromFiles(selected, candidate)
+                }}
+              />
+              <p>Use the matching GGUF for this session. Reopen it after reloading the app.</p>
+            </div>
+          )}
+          {unsupported ? (
+            <p role="alert">WebGPU is unavailable here. Choose a GGUF file for this device.</p>
+          ) : (
+            selected.family && (
+              <p>
+                Keep this window open. Your device will check compatibility before switching models.{' '}
+                {selected.size > 1e9 ? 'Large models may exceed phone memory.' : ''}
+              </p>
+            )
+          )}
+        </>
       ) : (
         <>
           <p>
@@ -111,7 +218,7 @@ export function OfflineModel() {
             <button
               type="button"
               className="primary"
-              disabled={blocked || (!selected && !file)}
+              disabled={blocked || !!unsupported || !!limited || (!selected && !file)}
               onClick={() => {
                 const target = selected?.hash ?? file
                 if (target) void installOffline(target)
@@ -133,11 +240,36 @@ export function OfflineModel() {
               }}
             >
               <Trash2 size={16} />
-              Remove model
+              {active.session ? 'Close file' : 'Remove model'}
             </button>
           )}
         </>
       )}
+      <details className="modelReferences">
+        <summary>More models and device requirements</summary>
+        <p>
+          The full Gemma 4 family and other large models need different amounts of memory. These files are for
+          use with compatible apps outside this browser.
+        </p>
+        {offlineFamilies
+          .filter((m) => m.references?.length)
+          .map((m) => (
+            <details key={m.id}>
+              <summary>{m.name}</summary>
+              <p>
+                {m.description}{' '}
+                <a href={m.card} target="_blank" rel="noopener noreferrer">
+                  Model card
+                </a>
+              </p>
+              {m.references?.map((v) => (
+                <a key={v.hash} href={v.source} target="_blank" rel="noopener noreferrer">
+                  {v.name} · {modelSize(v.size)}
+                </a>
+              ))}
+            </details>
+          ))}
+      </details>
     </section>
   )
 }

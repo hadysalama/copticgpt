@@ -1,0 +1,66 @@
+.offlineGuide {
+  color: var(--text);
+  font-size: 0.94rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  margin-block-end: 16px;
+}
+.offlineGuide p,
+.offlineGuide ol {
+  margin: 0 0 12px;
+  font: inherit;
+}
+.offlineGuide ol {
+  padding-inline-start: 1.35em;
+}
+.offlineGuide li + li {
+  margin-block-start: 8px;
+}
+.offlineGuide details {
+  border-bottom: 1px solid var(--border);
+}
+.offlineGuide summary {
+  min-height: 44px;
+  padding-block: 11px;
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+.offlineGuide summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.offlinePick {
+  width: 100%;
+  text-align: start;
+  justify-content: space-between;
+  padding: 11px 12px;
+  margin-block-end: 8px;
+  border-radius: 12px;
+  background: var(--side);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 0.94rem;
+  line-height: 1.4;
+}
+.offlineGuide > .offlinePick,
+.offlinePick:hover {
+  background: var(--shade);
+}
+.offlineSize {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  margin-inline-start: 4px;
+}
+.offlineReason,
+.offlineSpace {
+  display: block;
+  margin-block-start: 4px;
+  color: var(--text);
+  font-size: 0.88rem;
+}
+.offlineSpace {
+  color: var(--gold);
+  font-weight: 600;
+}

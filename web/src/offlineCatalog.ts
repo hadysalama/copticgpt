@@ -1,6 +1,21 @@
+import { gemmaCatalog, type GemmaModel } from './gemmaCatalog.ts'
+import { pocketCatalog } from './pocketCatalog.ts'
+
+export type CatalogEntry = {
+  name: string
+  note: string
+  repo: string
+  revision: string
+  file: string
+  size: number
+  hash: string
+  family?: GemmaModel
+  source?: string
+  lite?: boolean
+}
 // Downloads are immutable. Updating the allowlist requires checking each conversion's
 // file size, LFS SHA-256, license, architecture and embedded chat template.
-export const offlineCatalog = [
+const starterModels: CatalogEntry[] = [
   {
     name: 'Qwen3 0.6B',
     note: 'Multilingual · Default',
@@ -38,6 +53,32 @@ export const offlineCatalog = [
     hash: '8270790f3ab69fdfe860b7b64008d9a19986d8df7e407bb018184caa08798ebd',
   },
 ]
-export type CatalogEntry = (typeof offlineCatalog)[number]
+export const offlineFamilies = [...gemmaCatalog, ...pocketCatalog]
+
+export const modelGroups = [
+  { name: 'Small downloads', models: starterModels },
+  ...offlineFamilies
+    .map((family) => ({
+      name: family.name,
+      models: family.variants
+        .filter((v) => v.target !== 'native' && !v.gated && !v.vision && v.size < 2 ** 32)
+        .map((variant): CatalogEntry => ({
+          family,
+          name: variant.name.startsWith(family.name)
+            ? variant.name.replace(family.name, family.name + '-IT')
+            : family.name + ' · ' + variant.name,
+          note: variant.note ?? family.description,
+          source: variant.source,
+          repo: variant.repo,
+          file: variant.file,
+          hash: variant.hash,
+          revision: variant.revision,
+          size: variant.size,
+          lite: variant.format === 'litertlm',
+        })),
+    }))
+    .filter((g) => g.models.length),
+]
+export const offlineCatalog = modelGroups.flatMap((group) => group.models)
 export const modelSize = (bytes: number) =>
   bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : Math.round(bytes / 1e6) + ' MB'

@@ -2,7 +2,13 @@
 
 Reviewed December 25, 2026. **The first offline option is Qwen3 0.6B Q4_K_M.** This keeps the model download below 400 MB and runs on the CPU. The English study guides remain available without a model download.
 
-## Choose a model
+## Choosing a download
+
+Open **Settings → CopticGPT Offline → Offline guide & tools** for recommendations. The 43 pinned downloads include [Gemma 4](../web/src/gemmaCatalog.ts) and the [PocketPal selections](../web/src/pocketCatalog.ts). The four smaller starter models below have been checked separately. Other candidates require a successful compatibility check on the device before replacing a working installation. Published file hashes do not establish that every phone can run every model.
+
+The [Gemma 4 E2B-IT Q3_K_S file](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q3_K_S.gguf) is 2.45 GB. This browser uses text only. The larger PocketPal package includes the separate vision projector. For a tab with limited browser storage, tap **Save to Files** then **Use from Files**. This verifies the chosen file and runs it directly until reload. Closing that file restores the saved model. Larger native model cards are listed under **More models and device requirements**.
+
+## Starter options
 
 On iPhone or iPad, [install the PWA](IOS.md) and launch it from the Home Screen before downloading. Choose **Settings → CopticGPT Offline → On-device model**. Use **Download model** to install one of these single-file GGUF Q4_K_M conversions from Hugging Face. The download host receives the model request. No inference API key is needed.
 

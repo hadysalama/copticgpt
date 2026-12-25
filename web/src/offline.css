@@ -71,3 +71,60 @@
   border: 1px solid var(--border);
   border-radius: 10px;
 }
+.offlineModel .modelShortcut {
+  color: var(--accent);
+  font-weight: 600;
+  text-align: start;
+}
+.modelInfo {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--shade);
+  margin-block: 4px;
+}
+.modelInfo > span {
+  color: var(--faded);
+  font-variant-numeric: tabular-nums;
+}
+.modelReferences {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.modelReferences summary {
+  padding-block: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.modelReferences details {
+  padding-inline-start: 12px;
+}
+.modelReferences details > a {
+  display: block;
+  padding-block: 10px;
+}
+.offlineHeading,
+.sessionModel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.sessionModel {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 6px 12px 12px;
+}
+.sessionModel input[hidden] {
+  display: none;
+}
+.sessionModel a {
+  font-weight: 600;
+  padding: 10px 0;
+}
+.sessionModel p {
+  width: 100%;
+}

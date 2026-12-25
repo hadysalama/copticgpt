@@ -13,6 +13,8 @@ export const actions = [
   'settings',
   'about',
   'companions',
+  'offline_guide',
+  'offline_models',
   'mode_picker',
   'mode',
   'web_on',

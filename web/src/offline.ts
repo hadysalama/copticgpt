@@ -19,7 +19,8 @@ import { findGuides, guides, type Turn } from './library.ts'
 import { offlineCatalog, type CatalogEntry } from './offlineCatalog.ts'
 
 const ready = 'Ready on this device. Offline questions stay here.'
-type Active = { name: string; size: number; hash: string }
+type Active = { name: string; size: number; hash: string; lite?: boolean; session?: boolean }
+let temporary: Installation | undefined
 let active: Active | undefined
 type Status = {
   active?: Active
@@ -39,11 +40,12 @@ function update(state: Status['state'], message: string, progress = 0) {
 
 function describe(data?: Stored): Active | undefined {
   if (!data?.model?.size) return
-  if (data.lite && data.imported) return { name: 'Imported LiteRT', hash: 'imported', size: data.model.size }
-  if (!data.runtime?.size || data.version !== runtimeUrl) return
+  if (data.lite && data.imported)
+    return { name: 'Imported LiteRT', hash: 'imported', size: data.model.size, lite: true }
+  if (!data.lite && (!data.runtime?.size || data.version !== runtimeUrl)) return
   const match = offlineCatalog.find((model) => model.hash === data.hash && model.size === data.model.size)
-  if (!match && !data.imported) return
-  return { name: match?.name ?? 'Imported GGUF', hash: data.hash, size: data.model.size }
+  if (!data.imported && (!match || !!match.lite !== !!data.lite)) return
+  return { name: match?.name ?? 'Imported GGUF', hash: data.hash, size: data.model.size, lite: data.lite }
 }
 async function check() {
   checking = true
@@ -61,7 +63,7 @@ async function check() {
 
 function subscribe(listener: () => void) {
   listeners.add(listener)
-  if (listeners.size === 1 && !checking && !download && status.state !== 'running') void check()
+  if (listeners.size === 1 && !temporary && !checking && !download && status.state !== 'running') void check()
   return () => {
     listeners.delete(listener)
   }
@@ -228,15 +230,31 @@ async function validateFile(file: File) {
 export async function installOffline(choice: File | string = offlineCatalog[0].hash) {
   if (checking || download || status.state === 'running') return
   const local = typeof choice !== 'string'
-  const lite = local && /\.litertlm$/i.test(choice.name)
   const entry = offlineCatalog.find((row) => row.hash === choice)
   if (!entry && !local) return
+  const lite = local ? /\.litertlm$/i.test(choice.name) : !!entry?.lite
   download = new AbortController()
   const { signal } = download
   update('downloading', local ? 'Checking the selected file…' : 'Preparing the download…')
   try {
-    if (lite && (!choice.size || choice.size >= 2 ** 32))
+    if (lite && local && (!choice.size || choice.size >= 2 ** 32))
       throw new SetupError('Choose a LiteRT browser model under 4 GiB.')
+    if (
+      lite &&
+      (!navigator.gpu ||
+        !navigator.serviceWorker?.controller ||
+        !globalThis.caches ||
+        !(await navigator.gpu.requestAdapter().catch(() => null)))
+    )
+      throw new SetupError(
+        'LiteRT needs WebGPU and an active offline cache. Try a GGUF model on this device.',
+      )
+    const size = local ? choice.size : entry!.size
+    const storage = await navigator.storage?.estimate?.().catch(() => undefined)
+    if (storage?.quota && storage.usage != null && storage.quota - storage.usage < size)
+      throw new SetupError(
+        'There is not enough browser storage for this download. Free space or choose a smaller model.',
+      )
     if (local && !lite) await validateFile(choice)
     const runtime = lite ? undefined : await runtimeFor(signal)
     signal.throwIfAborted()
@@ -247,31 +265,41 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
       runtime,
       version: runtimeUrl,
     }
-    if (local) {
-      const model = choice.slice(0, choice.size, 'application/octet-stream')
-      update('downloading', 'Checking model compatibility on this device…')
-      if (lite) {
-        try {
-          await validateLiteRT(model, signal)
-        } catch {
-          throw new SetupError(
-            'LiteRT needs a compatible WebGPU browser, an installed app cache and a browser-ready .litertlm model. Connect for the first setup.',
-          )
-        }
-      } else await withEngine({ ...data, model }, signal, async () => {})
+    async function validate(model: Blob) {
+      update('downloading', 'Checking model compatibility on this device…', 1)
+      try {
+        if (lite) await validateLiteRT(model, signal)
+        else await withEngine({ ...data, model }, signal, async () => {})
+      } catch (error) {
+        signal.throwIfAborted()
+        if (error instanceof SetupError) throw error
+        throw new SetupError(
+          lite
+            ? 'This browser could not run the LiteRT model. Try a GGUF download.'
+            : 'This device could not load that model. Try a smaller file or another format.',
+        )
+      }
     }
+    if (local) await validate(choice.slice(0, choice.size, 'application/octet-stream'))
     signal.throwIfAborted()
     const installed = await saveModel(
       data,
       local ? localBytes(choice, signal) : downloadModel(entry!, signal),
       signal,
       () => update('downloading', 'Saving to this device…', 1),
+      entry?.family
+        ? async (record) => {
+            const staged = await restoreModel(record, signal)
+            await validate(staged.model)
+          }
+        : undefined,
     )
-    if (!lite && active?.name === 'Imported LiteRT') await clearLiteRT().catch(() => {})
+    if (!lite && active?.lite) await clearLiteRT().catch(() => {})
+    temporary = undefined
     active = describe(installed)
     update('ready', ready, 1)
   } catch (error) {
-    if (lite && active?.name !== 'Imported LiteRT') await clearLiteRT().catch(() => {})
+    if (lite && !active?.lite) await clearLiteRT().catch(() => {})
     const message = signal.aborted
       ? local
         ? 'Import canceled.'
@@ -290,8 +318,54 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
   }
 }
 
+// A File from the system picker can be used directly. This avoids copying
+// multi-gigabyte weights into a small browser quota. The handle is tab-only.
+export async function useFromFiles(entry: CatalogEntry, file: File) {
+  if (checking || download || status.state === 'running' || entry.lite) return
+  download = new AbortController()
+  const signal = download.signal
+  update('downloading', 'Checking your model file…')
+  try {
+    if (file.size !== entry.size) throw new SetupError('Choose the matching file for ' + entry.name + '.')
+    await validateFile(file)
+    const hash = sha256.create()
+    const step = 4 * 1024 * 1024
+    for (let offset = 0; offset < file.size; offset += step) {
+      signal.throwIfAborted()
+      hash.update(new Uint8Array(await file.slice(offset, offset + step).arrayBuffer()))
+      const fraction = Math.floor((100 * Math.min(file.size, offset + step)) / file.size) / 100
+      if (fraction !== status.progress) update('downloading', 'Checking your model file…', fraction)
+    }
+    if (bytesToHex(hash.digest()) !== entry.hash)
+      throw new SetupError('The file does not match this model. Download the original file and try again.')
+    const runtime = await runtimeFor(signal)
+    const session = { model: file, runtime, version: runtimeUrl, hash: entry.hash }
+    update('downloading', 'Checking model compatibility on this device…', 1)
+    await withEngine(session, signal, async () => {})
+    signal.throwIfAborted()
+    temporary = session
+    active = { name: entry.name, size: entry.size, hash: entry.hash, session: true }
+    update('ready', 'Ready for this session. Choose the file again after a reload.', 1)
+  } catch (error) {
+    const reason = signal.aborted
+      ? 'File check canceled.'
+      : error instanceof SetupError
+        ? error.message
+        : 'Could not run this file. Try a smaller model.'
+    update(active ? 'ready' : 'error', reason)
+  } finally {
+    download = undefined
+  }
+}
+
 export async function removeOffline() {
   if (checking || download || status.state === 'running') return
+  if (temporary) {
+    temporary = undefined
+    active = undefined
+    await check()
+    return
+  }
   update('running', 'Removing the offline model…')
   try {
     await removeModel()
@@ -318,10 +392,25 @@ const arabicGuides: [RegExp, string][] = [
   [/قراءة الكتاب المقدس/, 'read'],
 ]
 
+function matchingOfflineGuide(question: string) {
+  const best = findGuides(question)[0]
+  if (!best) return
+  if (/\d+\s*:\s*\d+/.test(question)) return best
+  const terms = new Set(best.terms.split(' '))
+  const words = new Set(question.toLowerCase().match(/[a-z]+|\d+/g) ?? [])
+  // A single name in a comparison or list is too weak to ground an answer.
+  const matches = [...words].filter((w) => terms.has(w))
+  if (
+    matches.length >= 2 ||
+    (matches.length && (words.size <= 4 || /agpeya|agpia|tasbeha|synaxarium/i.test(question)))
+  )
+    return best
+}
+
 function messagesFor(question: string, history: Turn[], qwen: boolean) {
   const normalized = question.replace(/[\u064b-\u065f]/g, '').replace(/[أإآ]/g, 'ا')
   const id = arabicGuides.find(([pattern]) => pattern.test(normalized))?.[1]
-  const guide = id ? guides.find((g) => g.id === id) : findGuides(question)[0]
+  const guide = id ? guides.find((g) => g.id === id) : matchingOfflineGuide(question)
   const clean = (text: string) => text.replace(/[<>]/g, '')
   const messages: ChatCompletionMessage[] = [
     {
@@ -352,8 +441,8 @@ export async function runOffline(question: string, history: Turn[], signal: Abor
   if (question.length > 650) throw new Error('Shorten your offline question to 650 characters or less.')
   update('running', 'Loading the model on this device…')
   try {
-    const stored = await readModel()
-    active = describe(stored)
+    const stored = temporary ?? (await readModel())
+    if (!temporary) active = describe(stored)
     const chosen = active
     if (!stored || !chosen) throw Error()
     const data = await restoreModel(stored, signal)
@@ -411,7 +500,8 @@ export async function runOffline(question: string, history: Turn[], signal: Abor
         : 'Download the offline model again.',
     )
   } finally {
-    if (active) update('ready', ready, 1)
+    if (active)
+      update('ready', temporary ? 'Ready for this session. Choose the file again after a reload.' : ready, 1)
     else update('missing', 'Download the offline model again.')
   }
 }

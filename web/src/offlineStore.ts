@@ -151,6 +151,7 @@ export async function saveModel(
   bytes: AsyncIterable<Uint8Array>,
   signal: AbortSignal,
   onSave: () => void,
+  validate?: (stored: Stored) => Promise<void>,
 ): Promise<Stored> {
   const db = await open().catch((error) => {
     throw new StorageFailure(error)
@@ -203,6 +204,9 @@ export async function saveModel(
     if (used) await write((store) => store.put(block.buffer.slice(0, used), [id, count]))
     onSave()
     const record = { ...data, model: { id, size } }
+    // Test a new format on the actual device before replacing a working file.
+    if (validate) await validate(record)
+    signal.throwIfAborted()
     const runtime = await data.runtime?.arrayBuffer()
     try {
       await commit(db, { ...record, runtime }, signal)

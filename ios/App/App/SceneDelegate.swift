@@ -8,6 +8,7 @@ final class CopticBridgeController: CAPBridgeViewController {
         bridge?.registerPluginInstance(library)
         bridge?.registerPluginInstance(CopticFilesPlugin())
         bridge?.registerPluginInstance(CopticLiteRTPlugin())
+        bridge?.registerPluginInstance(CopticSystemAIPlugin())
         bridge?.registerPluginInstance(CopticSpeechPlugin())
     }
 }

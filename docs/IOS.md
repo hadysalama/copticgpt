@@ -1,6 +1,6 @@
 # CopticGPT on iPhone and iPad
 
-The native app bundles the web interface in Capacitor and adds iOS document handling, local speech synthesis and a LiteRT-LM engine. Safari, Home Screen installations and the native app can each keep a separate library, chat history and model. Use the [staging address](https://copticgpt-test.vercel.app/) consistently for browser tests.
+The native app bundles the web interface in Capacitor and adds iOS document handling, local speech synthesis, a LiteRT-LM engine and optional access to Apple’s on-device language model. Safari, Home Screen installations and the native app can each keep a separate library, chat history and model. Use the [staging address](https://copticgpt-test.vercel.app/) consistently for browser tests.
 
 ## Build the native app
 
@@ -58,6 +58,33 @@ When Xcode puts debug code in a separate library, also run `xcrun otool -L "$app
 - **Playback controls.** Check 0.85×, 1× and 1.3×. Pause during a phrase, resume at the start of that phrase and switch answers rapidly. An older Stop request must leave the newer phrase playing. Verify that backgrounding the app or starting dictation stops playback. The [speech synthesizer uses a separate system-managed session](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/usesapplicationaudiosession).
 - **Dictation.** Test both microphone denial and approval when beginning dictation. Verify that no permission dialog appears on launch, a transcript can be edited before sending, and going into the background stops recording. The microphone permission supports local audio capture. Availability of the downloaded Whisper pack in the native WebView still needs device verification. System keyboard dictation remains a separate option.
 
+## Apple’s on-device model
+
+The native app can use [SystemLanguageModel.default](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel) on compatible devices running iOS or iPadOS 26 or later. Safari and Home Screen installations have no access to the native bridge. The plugin sends text to the local model only. It has no network client, cloud model, external tools, adapter or automatic retry with another provider.
+
+`CopticSystemAI.status()` reports [Apple’s current availability](https://developer.apple.com/documentation/foundationmodels/detecting-available-apple-foundation-models). Calling `prepare()` after a user action rechecks it. iOS manages its own [model downloads](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel/availability-swift.enum/unavailablereason/modelnotready). Neither method opens Settings or requests a download.
+
+| State | Meaning on iOS |
+| --- | --- |
+| `ready` | The app is active and the device reports that its model is ready. |
+| `disabled` | The app is inactive or Apple Intelligence is switched off where that setting exists. |
+| `downloading` | The OS reports `modelNotReady`. Installation or other preparation may be underway. Recheck later. No progress is available. |
+| `unavailable` | The framework, OS, device or current configuration cannot provide the model. |
+| `downloadable` | Reserved for other platforms. iOS never returns this state. |
+
+Each `generate({system, prompt})` creates one [language model session](https://developer.apple.com/documentation/foundationmodels/languagemodelsession). Pass only app-controlled instructions in `system`. Questions, cited excerpts and prior turns belong in `prompt`. Both fields together must fit in 16,384 UTF-8 bytes. The model’s [context window](https://developer.apple.com/documentation/technotes/tn3193-managing-the-on-device-foundation-model-s-context-window) includes instructions, input and reply. A request can exceed that window even when it passes the byte check. The plugin sets no separate reply limit. [Language support](https://developer.apple.com/documentation/foundationmodels/supporting-languages-and-locales-with-foundation-models) varies by model version. Check Arabic and mixed-language passages on each target OS.
+
+The plugin preserves Apple’s [default safety checks](https://developer.apple.com/documentation/foundationmodels/improving-the-safety-of-generative-model-output). Its instructions focus on Coptic Orthodox education, supplied sources and referral to clergy for pastoral needs. Review Apple’s [acceptable use requirements](https://developer.apple.com/support/terms/acceptable-use-requirements-for-the-foundation-models-framework) before changing the feature. Respect refusals, avoid personal judgments and high-stakes decisions, and never ask the model to identify or cite its training data.
+
+`cancel()` and `unload()` cancel the active task and discard late results. iOS controls the model’s lifetime. The plugin keeps no transcript after a request finishes, writes no prompts or replies to logs and reports fixed error messages. The app’s separate chat-history preference still applies.
+
+### Verify the Apple model
+
+1. Run the Simulator build above. The archive checker verifies the bundle and web assets. To check compatibility with older devices, inspect the manual build with `xcrun otool -l "$app/App"` and the debug library if present. Look for `LC_LOAD_WEAK_DYLIB` on the FoundationModels framework. On pre-26 devices, verify that the app opens, reports `unavailable` and still offers other offline tools.
+2. Use a compatible physical device for inference. Test the disabled and preparing states when available. Recheck readiness after returning to the app. No download or Settings screen should open from checking status.
+3. When ready, select the Apple model in Offline mode. Turn on Airplane Mode, disable Wi-Fi, quit and relaunch. Ask for a summary of a short local reading. Compare the result against that text. Use synthetic examples and confirm there is no online request or prompt in app logs.
+4. Tap Stop, launch another question immediately and confirm the first reply never replaces it. Background the app mid-answer, then return. Recheck that local answers still work. Test an unsupported language, an oversized passage and an unrelated request. Confirm the user can choose another offline option without sending the question elsewhere.
+
 ## Safari and Home Screen setup
 
 1. Open staging in Safari. Use **Share → Add to Home Screen**. Turn on **Open as Web App** if shown, then tap **Add**. See [Apple's installation instructions](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/27/ios/27).
@@ -70,7 +97,7 @@ Safari and the Home Screen app maintain separate local data. [WebKit explains](h
 
 The Simulator script was exercised on Linux with existing npm dependencies, a local runtime mirror and stand-ins for the Apple commands. The mobile and voice tests, web build, Capacitor sync and archive checker ran against real app assets. The harness covered build-only mode, automatic and explicit simulator selection, an old Xcode version, unavailable or ambiguous devices, an incorrect platform and a modified web asset. A Mac is still required to verify clean dependency installation, Xcode linkage, signing behavior and launch.
 
-Native checks on Linux validated Swift syntax, Xcode source and package references, the document type and microphone declaration, both storyboard XML files and the export names and MIME types shared with TypeScript. The published iOS framework archive matched the package SHA-256. Mach-O inspection confirmed the arm64 slices, target platforms, deployment versions and dynamic dependencies. Xcode compilation, framework embedding, runtime imports, read-aloud controls, microphone permission flows, model inference and device memory limits still require native testing.
+Native checks on Linux parsed the Swift source, including the Foundation Models bridge, and validated Xcode source and package references, the document type and microphone declaration, both storyboard XML files and the export names and MIME types shared with TypeScript. The published iOS framework archive matched the package SHA-256. Mach-O inspection confirmed the arm64 slices, target platforms, deployment versions and dynamic dependencies. Xcode compilation, framework embedding, runtime imports, read-aloud controls, microphone permission flows, model inference and device memory limits still require native testing.
 
 On December 25, 2026, a local production build passed four Chromium 161 touch simulations on Linux ARM64. The test used a local status fixture and simulated Apple user agents and standalone flags.
 
@@ -101,9 +128,4 @@ The JavaScript compilation target alone cannot guarantee support for every brows
 
 ## Optional future Apple integrations
 
-Apple’s on-device Foundation Models framework could provide another native engine alongside LiteRT-LM.
-
-1. Use a compatible Mac and a physical Apple Intelligence-capable device. Follow the [project build notes](MOBILE.md).
-2. Gate the Swift integration by framework and OS availability. Check [SystemLanguageModel availability](https://developer.apple.com/documentation/foundationmodels/detecting-available-apple-foundation-models) and language support. Present eligibility, disabled Apple Intelligence and model-download states clearly. Retain local guides and the optional downloaded model when unavailable.
-3. Expose availability, generation and cancellation through a narrow bridge. Use an on-device [Foundation Models](https://developer.apple.com/foundation-models-framework/) session with the same CopticGPT instructions, bounded local context and verified source IDs. Require a user choice before any online request. Measure memory, time to first answer, accuracy and citation quality in each supported language.
-4. Evaluate [App Intents](https://developer.apple.com/documentation/appintents) and [App Shortcuts](https://developer.apple.com/documentation/appintents/appshortcut) for opening the study library or starting an offline question. Keep private chat text and bookmarks out of suggested commands and search indexes.
+Evaluate [App Intents](https://developer.apple.com/documentation/appintents) and [App Shortcuts](https://developer.apple.com/documentation/appintents/appshortcut) for opening the study library or starting an offline question. Keep private chat text and bookmarks out of suggested commands and search indexes.

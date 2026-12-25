@@ -1,8 +1,8 @@
 // Node 24.20+. Rebuild every source using the same chunking and grouping
-// as ingestion. The only inputs are local documents and a verified receipt.
+// as ingestion. Optional owner-only additions never change the remote receipt.
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync } from 'node:fs'
-import { mkdir, readFile, realpath, rename, stat, unlink } from 'node:fs/promises'
+import { constants, createWriteStream, existsSync } from 'node:fs'
+import { mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises'
 import { basename, isAbsolute, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pipeline } from 'node:stream/promises'
@@ -21,15 +21,61 @@ type Receipt = {
 }
 
 export function portableRecord(doc: StudyDocument, group: Group) {
-  const locations: string[] = JSON.parse(doc.locations)
-  if (doc._id !== group.id || JSON.stringify(group.locations) !== doc.locations ||
-      locations.length !== doc.body.split('\n').length || !locations.every(l => /^(p\. |section )\d+$/.test(l))) {
+  if (doc._id !== group.id || JSON.stringify(group.locations) !== doc.locations) {
     throw Error('Source group differs from the verified receipt')
+  }
+  return serialize(doc)
+}
+function serialize(doc: StudyDocument) {
+  const locations: string[] = JSON.parse(doc.locations)
+  if (locations.length !== doc.body.split('\n').length || !locations.every(l => /^(p\. |section )\d+$/.test(l))) {
+    throw Error('Invalid passage locations')
   }
   return { title: doc.title, body: doc.body, locations, topics: doc.topics }
 }
 
-export async function exportLibrary(output: string, project = process.cwd()) {
+async function privateInput(path: string, maxBytes: number) {
+  if (await realpath(path) !== path) throw Error('Linked local additions are not allowed')
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    const info = await handle.stat()
+    if (!info.isFile() || info.nlink !== 1 || info.size > maxBytes || (process.getuid && info.uid !== process.getuid()))
+      throw Error('Expected a regular study file')
+    return await handle.readFile()
+  } finally {
+    await handle.close()
+  }
+}
+
+async function localAdditions(local: string, verified: Map<string, string>) {
+  const manifest = await privateInput(resolve(local, 'offline-additions.json'), 512 * 1024)
+  const rows = JSON.parse(manifest.toString('utf8'))
+  if (!Array.isArray(rows) || !rows.length) throw Error('Empty offline additions')
+  const titles = new Set(verified.keys())
+  const hashes = new Set<string>()
+  const documents: StudyDocument[] = []
+  let passages = 0
+  for (const row of rows) {
+    const { title, path, sha256 } = row ?? {}
+    if (typeof title !== 'string' || !title.trim() || title.trim() !== title || title.length > 450 ||
+        /[\u0000-\u001f]/.test(title) || titles.has(title) ||
+        typeof path !== 'string' || !/^offline-sources\/[a-z0-9][a-z0-9_-]*\.txt$/i.test(path) ||
+        /key|secret|credential|password|token/i.test(path) ||
+        typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256) || hashes.has(sha256))
+      throw Error('Invalid or duplicate offline addition')
+    const bytes = await privateInput(resolve(local, path), 64 * 1024 * 1024)
+    if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw Error('Changed offline addition')
+    const parts = chunks(title, new TextDecoder('utf-8', { fatal: true }).decode(bytes).split('\f'))
+    if (!parts.length) throw Error('Empty offline text')
+    titles.add(title)
+    hashes.add(sha256)
+    passages += parts.length
+    for (const doc of groupPassages(title, parts)) documents.push(doc)
+  }
+  return { documents, counts: { titles: rows.length, records: documents.length, passages } }
+}
+
+export async function exportLibrary(output: string, project = process.cwd(), includeLocal = false) {
   if (!isAbsolute(output)) throw Error('Expected an absolute private directory')
   const repo = await realpath(project)
   const local = resolve(repo, '.local')
@@ -49,8 +95,9 @@ export async function exportLibrary(output: string, project = process.cwd()) {
       receipt.sources !== receipt.entries.length || receipt.sources !== files.size ||
       new Set(receipt.entries.map((e) => e.title)).size !== receipt.sources) throw Error('Incomplete receipt')
 
-  const header = { format: 'epignosis-library-v1', titles: receipt.sources, records: receipt.remote,
-    passages: receipt.passages }
+  const additions = includeLocal ? await localAdditions(local, files) : undefined
+  const header = { format: 'epignosis-library-v1', titles: receipt.sources + (additions?.counts.titles ?? 0),
+    records: receipt.remote + (additions?.counts.records ?? 0), passages: receipt.passages + (additions?.counts.passages ?? 0) }
   const fingerprint = createHash('sha256')
   const dbTmp = dbFile + '.' + process.pid
   const packTmp = pack + '.' + process.pid
@@ -89,6 +136,14 @@ export async function exportLibrary(output: string, project = process.cwd()) {
           yield JSON.stringify(record) + '\n'
         }
       }
+      if (records !== receipt.remote || passages !== receipt.passages) throw Error('Incomplete verified export')
+      for (const doc of additions?.documents ?? []) {
+        const record = serialize(doc)
+        fingerprint.update(doc._id + '\n')
+        insert.run(++records, doc._id, doc.title, doc.body, doc.locations, doc.topics)
+        passages += record.locations.length
+        yield JSON.stringify(record) + '\n'
+      }
       if (records !== header.records || passages !== header.passages) throw Error('Incomplete export')
     }
     await pipeline(lines(), createGzip({ level: 6 }), createWriteStream(packTmp, { flags: 'wx', mode: 0o600 }))
@@ -104,7 +159,8 @@ export async function exportLibrary(output: string, project = process.cwd()) {
     db.close()
     await rename(dbTmp, dbFile)
     await rename(packTmp, pack)
-    return { ...header, sqliteBytes: (await stat(dbFile)).size, packBytes: (await stat(pack)).size }
+    return { ...header, ...(additions ? { localOnly: additions.counts } : {}),
+      sqliteBytes: (await stat(dbFile)).size, packBytes: (await stat(pack)).size }
   } finally {
     if (db.isOpen) db.close()
     for (const path of [dbTmp, packTmp]) await unlink(path).catch(() => undefined)
@@ -114,8 +170,8 @@ export async function exportLibrary(output: string, project = process.cwd()) {
 if (import.meta.main) {
   try {
     const [output, ...extra] = process.argv.slice(2)
-    if (!output || extra.length) throw Error('Expected a private directory')
-    console.log(JSON.stringify(await exportLibrary(output)))
+    if (!output || extra.length > 1 || (extra.length && extra[0] !== '--include-local')) throw Error('Expected a private directory')
+    console.log(JSON.stringify(await exportLibrary(output, process.cwd(), extra.length === 1)))
   } catch {
     console.error('Local export failed. Check the receipt, sources, free space and private output directory.')
     process.exitCode = 1

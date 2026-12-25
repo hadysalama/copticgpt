@@ -20,6 +20,20 @@ node scripts/offline-chroma-export.ts "$STORE"
 python3 -B scripts/offline-chroma.py "$STORE" verify-pack
 ```
 
+### Optional private supplements
+
+To keep personal editions separate from the hosted catalog, choose a fresh store and use
+`node scripts/offline-chroma-export.ts "$STORE" --include-local` in place of the export command above.
+This still verifies the hosted snapshot against the original receipt. It adds only the books listed
+in the private `.local/offline-additions.json` array, without writing to Pinecone or changing its receipt.
+Omit the flag to reproduce the original library.
+
+Each entry needs a unique `title`, a `path` such as `offline-sources/commentary-01.txt` relative
+to `.local`, and a lowercase `sha256` digest of the exact file bytes. Use plain UTF-8 with a form feed
+between pages, including empty pages when page numbers matter. The exporter rejects links, changed
+files, repeated supplement hashes, duplicate titles and paths outside that directory. Use only
+personal copies you are entitled to keep. Keep this manifest, the texts and all resulting packs private.
+
 The export and archive verification work without the embedding model. The commands create the following private artifacts.
 
 | Path | Contents |

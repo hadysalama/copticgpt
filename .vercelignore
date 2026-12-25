@@ -27,6 +27,7 @@ save-keys.sh
 dist
 
 scripts/*.py
+scripts/*.sh
 
 .gitattributes
 scripts/offline-chroma*

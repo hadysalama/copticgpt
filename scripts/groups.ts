@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { tokens } from '../epignosis/terms.ts'
+import { indexTokensV1 as tokens } from '../epignosis/terms.ts'
 import type { Chunk } from '../epignosis/pinecone.ts'
 
 // Keep nearby passages together. Embed one representative excerpt and

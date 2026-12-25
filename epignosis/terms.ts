@@ -6,17 +6,28 @@ const stop = new Set(
   ).split(' '),
 )
 
-export function normalize(value: string) {
+function fold(value: string) {
   return value
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[\u0640\u064B-\u065F\u0670]/g, '')
     .replace(/ی/g, 'ي')
     .replace(/ک/g, 'ك')
-    .replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 15))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) & 15))
 }
-export function tokens(value: string) {
-  return (normalize(value).match(/[\p{L}\p{N}]+/gu) ?? []).filter(
+function words(value: string) {
+  return (value.match(/[\p{L}\p{N}]+/gu) ?? []).filter(
     (t) => !stop.has(t) && (t.length > 1 || /\d/u.test(t)),
   )
+}
+// The original library-v1 topic strings are part of each verified document
+// ID. Preserve Eastern Arabic numerals here even as query matching improves.
+export function indexTokensV1(value: string) {
+  return words(fold(value))
+}
+export function normalize(value: string) {
+  return fold(value).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) & 15))
+}
+export function tokens(value: string) {
+  return words(normalize(value))
 }

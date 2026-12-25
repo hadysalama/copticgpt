@@ -18,6 +18,7 @@ import {
   removeLocalInstallation,
   unloadLocalEngine,
 } from './mobileModel.ts'
+import { generateSystem, prepareSystem, systemModel, systemStatus, unloadSystem } from './systemModel.ts'
 import { basePrompt } from './prompt.ts'
 import type { OfflineReading } from './offlineStudy.ts'
 import { useSyncExternalStore } from 'react'
@@ -35,23 +36,26 @@ type Active = {
   lite?: boolean
   session?: boolean
   device?: boolean
+  system?: boolean
 }
 let temporary: Installation | undefined
 let active: Active | undefined
 let device: Active | undefined
 let saved: Active | undefined
 const preferredEngine = 'coptic.offlineEngine'
-function preferDevice() {
+function preference() {
   try {
-    return localStorage.getItem(preferredEngine) !== 'web'
+    return localStorage.getItem(preferredEngine)
   } catch {
-    return true
+    return null
   }
 }
 function rememberActive() {
-  if (!hasNativeEngine || temporary || !active) return
+  if ((!hasNativeEngine && !systemModel) || temporary) return
   try {
-    localStorage.setItem(preferredEngine, active.device ? 'device' : 'web')
+    if (active)
+      localStorage.setItem(preferredEngine, active.system ? 'system' : active.device ? 'device' : 'web')
+    else localStorage.removeItem(preferredEngine)
   } catch {
     /* Session only */
   }
@@ -86,18 +90,64 @@ function describe(data?: Stored): Active | undefined {
 async function check() {
   checking = true
   try {
+    const pref = preference()
+    const useSystem = systemModel && pref === 'system' && (await systemStatus()) === 'ready'
     device = await localInstallation().catch(() => undefined)
     const data = await readModel().catch((error) => {
-      if (!device) throw error
+      if (!device && !useSystem) throw error
     })
     saved = describe(data ?? undefined)
-    active = (preferDevice() && device) || saved || device
+    active = useSystem ? systemModel : (pref !== 'web' && device) || saved || device
     if (active) update('ready', ready, 1)
     else update('missing', data ? 'Download the updated offline model to continue.' : '')
   } catch {
     update('error', 'Allow storage for this site to use offline AI.')
   } finally {
     checking = false
+  }
+}
+
+async function releaseNative() {
+  if (active?.device) await unloadLocalEngine()
+  if (active?.system) await unloadSystem()
+}
+
+export async function selectSystemModel(setup: boolean) {
+  if (!systemModel || checking || download || status.state === 'running') return
+  const job = new AbortController()
+  download = job
+  const label = 'Setting up ' + systemModel.name + '…'
+  update(setup ? 'downloading' : 'running', setup ? label : 'Checking ' + systemModel.name + '…')
+  try {
+    const availability = setup
+      ? await prepareSystem(job.signal, (p) => update('downloading', label, p))
+      : await systemStatus()
+    job.signal.throwIfAborted()
+    if (availability !== 'ready') {
+      const message =
+        availability === 'downloading'
+          ? 'Your device is preparing the model. Check again later.'
+          : 'The built-in model is not ready. Try another model or use the study guides.'
+      update(active ? 'ready' : 'missing', message, active ? 1 : 0)
+      return
+    }
+    await releaseNative()
+    if (active?.lite) await clearLiteRT().catch(() => {})
+    job.signal.throwIfAborted()
+    temporary = undefined
+    active = systemModel
+    rememberActive()
+    update('ready', ready, 1)
+  } catch {
+    update(
+      active ? 'ready' : 'missing',
+      job.signal.aborted
+        ? 'Setup canceled.'
+        : 'Setup could not finish. Check device settings and storage before trying again.',
+      active ? 1 : 0,
+    )
+  } finally {
+    download = undefined
   }
 }
 
@@ -115,6 +165,7 @@ export async function selectNativeModel(pick = false) {
       update(active ? 'ready' : 'missing', active ? ready : 'No model selected.', active ? 1 : 0)
       return
     }
+    if (active?.system) await unloadSystem()
     temporary = undefined
     active = device = found
     rememberActive()
@@ -132,7 +183,7 @@ export async function selectNativeModel(pick = false) {
 export async function selectSavedModel() {
   if (!saved || checking || download || status.state === 'running') return
   update('running', 'Switching models…')
-  await unloadLocalEngine()
+  await releaseNative()
   temporary = undefined
   active = saved
   rememberActive()
@@ -315,7 +366,7 @@ export async function installOffline(choice: File | string = offlineCatalog[0].h
   const { signal } = download
   update('downloading', local ? 'Checking the selected file…' : 'Preparing the download…')
   try {
-    if (active?.device) await unloadLocalEngine()
+    await releaseNative()
     if (lite) {
       if (local) {
         const review = await inspectLiteModel(choice, choice.name)
@@ -405,7 +456,7 @@ export async function useFromFiles(entry: CatalogEntry | undefined, file: File) 
   const signal = download.signal
   update('downloading', 'Checking your model file…')
   try {
-    if (active?.device) await unloadLocalEngine()
+    await releaseNative()
     if (lite) {
       const review = await inspectLiteModel(file, file.name)
       if (review.issue) throw new LiteIssue(review.issue)
@@ -463,6 +514,18 @@ export async function useFromFiles(entry: CatalogEntry | undefined, file: File) 
 
 export async function removeOffline() {
   if (checking || download || status.state === 'running') return
+  if (active?.system) {
+    update('running', 'Switching off ' + active.name + '…')
+    await unloadSystem()
+    active = device ?? saved
+    rememberActive()
+    update(
+      active ? 'ready' : 'missing',
+      active ? 'Now using ' + active.name + '.' : 'Built-in model switched off.',
+      active ? 1 : 0,
+    )
+    return
+  }
   if (temporary) {
     temporary = undefined
     active = undefined
@@ -569,10 +632,11 @@ export async function runOffline(
   if (question.length > 650) throw new Error('Shorten your offline question to 650 characters or less.')
   update('running', 'Loading the model on this device…')
   try {
-    if (active?.device) {
+    if (active?.device || active?.system) {
       const { messages, guide } = messagesFor(question, history, false, reading)
       update('running', 'Answering on this device…')
-      const answer = await generateLocal(
+      const generate = active.system ? generateSystem : generateLocal
+      const answer = await generate(
         messages.map(({ role, content }) => ({ role, content: String(content ?? '') })),
         signal,
       )
@@ -643,6 +707,11 @@ export async function runOffline(
     })
   } catch (error) {
     signal.throwIfAborted()
+    if (active?.system)
+      throw new Error(
+        active.name +
+          ' could not answer on this device. Try a shorter question, a supported language or a study guide.',
+      )
     if (active?.device)
       throw new Error('This device could not answer with LiteRT. Try a shorter question or a smaller model.')
     if (active?.lite) throw new Error(liteFailure(error))

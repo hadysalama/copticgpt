@@ -2,6 +2,16 @@
 
 Reviewed December 25, 2026. **The first offline option is Qwen3 0.6B Q4_K_M.** This keeps the model download below 400 MB and runs on the CPU. The English study guides remain available without a model download.
 
+## Built-in models
+
+Under **Settings → CopticGPT Offline → On-device model**, look for **Apple Intelligence** in the [native iOS app](IOS.md) or **Browser AI** in a browser that exposes the [Prompt API](https://developer.chrome.com/docs/ai/prompt-api). Choose the built-in model to check availability. In the native app, [iOS manages the model](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel). In a compatible browser, press **Download Browser AI** if setup is needed. The browser manages that download and can reclaim its storage. Do this on Wi-Fi.
+
+These options depend on the device, language and operating system. A Home Screen installation on iPhone runs the web version. For Arabic, try Qwen if a built-in model does not support your language. Each answer uses a fresh local session. Selecting another model or stopping the built-in model leaves imported files in place. There is no cloud fallback in Offline mode.
+
+The [Android app](ANDROID.md) uses local model files. It excludes ML Kit GenAI because [Google's terms](https://developers.google.com/ml-kit/genai-terms) restrict use in applications likely to be accessed by minors.
+
+For browser tests, run `node tests/browser-ai.cjs` against the web build and `node tests/mobile-qa.cjs` against the Tester mobile build. Both simulate the relevant operating-system interfaces. Run `node tests/mobile-gguf.cjs --tail-only` to exercise the final partial write on Chromium and WebKit. For actual offline generation, set `GGUF_FIXTURE` to the pinned Qwen3 0.6B Q4_K_M file and `PWA_DIST` to the mobile build's `dist` directory, then run `node tests/mobile-gguf.cjs --arabic`. These browser tests complement testing on physical devices.
+
 ## Choosing a download
 
 Open **Settings → CopticGPT Offline → Offline guide & tools** for recommendations. The 43 pinned downloads include [Gemma 4](../web/src/gemmaCatalog.ts) and the [PocketPal selections](../web/src/pocketCatalog.ts). The four smaller starter models below have been checked separately. Other candidates require a successful compatibility check on the device before replacing a working installation. Published file hashes do not establish that every phone can run every model.

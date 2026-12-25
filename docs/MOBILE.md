@@ -18,6 +18,7 @@ Open the synced project with `npx cap open android` or `npx cap open ios`. To bu
 The mobile build verifies and bundles the speech and semantic search runtimes. For an offline build machine, set `MOBILE_RUNTIME_DIR` to a directory with the four pinned executable files from `web/src/voiceAssets.json` served by jsDelivr. The phonemizer comes from the locked npm package. The build fails on a size or SHA-256 mismatch. Language models and the private library are separate downloads.
 
 **[Android](ANDROID.md)** requires a 64-bit device running API 24 or later with an updated Android System WebView.
+The LiteRT import option requires API 26 or later. Older devices can still use the study tools and compatible GGUF models. The [iOS app](IOS.md) offers Apple Intelligence on eligible devices. Neither app requires a model or a subscription to open the included books and guides.
 
 ```sh
 cd android

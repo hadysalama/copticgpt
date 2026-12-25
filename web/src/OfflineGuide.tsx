@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { hasNativeEngine } from './mobileModel.ts'
+import { systemID, systemName } from './systemModel.ts'
 import { bundledRuntime } from './modelAssets.ts'
 import { modelSize, offlineCatalog } from './offlineCatalog.ts'
 import './offline-guide.css'
@@ -60,6 +61,18 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
     <section className="offlineGuide" aria-label="Offline setup">
       <h3>Choosing an offline model</h3>
       <p>The Bible, Church Father references, calendar and study guides work without a model.</p>
+      {systemName && (
+        <button type="button" className="offlinePick" onClick={() => chooseModel(systemID)}>
+          <span>
+            <strong>{systemName}</strong>
+            <span className="offlineReason">
+              Check whether your device has a built-in model. Supported languages vary. Use Qwen for Arabic if
+              needed.
+            </span>
+          </span>
+          <ChevronRight aria-hidden="true" />
+        </button>
+      )}
       {hasNativeEngine && (
         <>
           <button type="button" className="offlinePick" onClick={() => chooseModel('device-litert')}>

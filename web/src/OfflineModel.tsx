@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, Trash2, FileUp } from 'lucide-react'
 import { hasNativeEngine } from './mobileModel.ts'
+import { systemID, systemName, systemStatus, type SystemState } from './systemModel.ts'
 import {
   selectNativeModel,
   selectSavedModel,
+  selectSystemModel,
   cancelDownload,
   installOffline,
   removeOffline,
@@ -13,6 +15,71 @@ import {
 import { modelSize, offlineCatalog, modelGroups, offlineFamilies } from './offlineCatalog.ts'
 import { inspectLiteModel, type LiteReview } from './liteModel.ts'
 import './offline.css'
+
+function BuiltInModel({ blocked, active }: { blocked: boolean; active: boolean }) {
+  const [state, setState] = useState<SystemState>()
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    if (blocked) return
+    let live = true
+    const refresh = () => {
+      if (!document.hidden)
+        void systemStatus().then((s) => {
+          if (live) setState(s)
+        })
+    }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      live = false
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [revision, blocked])
+  const apple = systemName === 'Apple Intelligence'
+  const ready = state === 'ready'
+  const setup = state === 'downloadable'
+  return (
+    <div className="modelInfo">
+      <strong>{systemName}</strong>
+      <p>Answers stay on this device. Your saved models and books stay available when you switch.</p>
+      <p>
+        {state === 'disabled'
+          ? apple
+            ? 'Turn on Apple Intelligence in Settings, then check again.'
+            : 'Check your device’s AI settings and try again.'
+          : state === 'downloading'
+            ? 'Your device is preparing the model. Check again later.'
+            : state === 'unavailable'
+              ? apple
+                ? 'Requires a supported device with iOS 26 or later. You can still use a downloaded model.'
+                : 'This model is unavailable here. You can still use a downloaded model.'
+              : setup
+                ? 'This requires a download that may take several GB. Connect to Wi-Fi before starting.'
+                : ready
+                  ? active
+                    ? 'In use for offline answers.'
+                    : 'Ready to use. No file to import.'
+                  : 'Checking this device…'}
+      </p>
+      {!(active && ready) && (
+        <button
+          type="button"
+          className="primary"
+          disabled={blocked || !state}
+          onClick={() => {
+            if (ready || setup) void selectSystemModel(setup).finally(() => setRevision((n) => n + 1))
+            else {
+              setState(undefined)
+              setRevision((n) => n + 1)
+            }
+          }}
+        >
+          {ready ? 'Use ' + systemName : setup ? 'Download ' + systemName : 'Check again'}
+        </button>
+      )}
+    </div>
+  )
+}
 
 export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?: () => void } = {}) {
   const sessionFile = useRef<HTMLInputElement>(null)
@@ -34,6 +101,7 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
     initial ?? active?.hash ?? (hasNativeEngine ? 'device-litert' : offlineCatalog[0].hash),
   )
   const localLite = hasNativeEngine && choice === 'device-litert'
+  const builtIn = !!systemName && choice === systemID
   const [file, setFile] = useState<File>()
   const [review, setReview] = useState<LiteReview>()
   const liteFile = file && /\.litertlm$/i.test(file.name)
@@ -89,14 +157,20 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
       </div>
       {active && (
         <span>
-          {active.session ? 'In use for this session' : 'Installed'} · {active.name} ·{' '}
-          {modelSize(active.size)}
+          {active.system
+            ? 'Using ' + active.name
+            : (active.session ? 'In use for this session' : 'Installed') +
+              ' · ' +
+              active.name +
+              ' · ' +
+              modelSize(active.size)}
         </span>
       )}
       <label>
         On-device model
         <select value={choice} disabled={blocked} onChange={(event) => choose(event.target.value)}>
           {hasNativeEngine && <option value="device-litert">Google AI Edge Gallery · LiteRT</option>}
+          {systemName && <option value={systemID}>{systemName} · Built in</option>}
           {modelGroups.map((group) => (
             <optgroup key={group.name} label={group.name}>
               {group.models.map((model) => (
@@ -116,7 +190,9 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
           Explore Gemma 4 E2B-IT · {modelSize(e2b.size)}
         </button>
       )}
-      {localLite ? (
+      {builtIn ? (
+        <BuiltInModel blocked={blocked} active={!!active?.system} />
+      ) : localLite ? (
         <div className="modelInfo">
           <strong>Import a Google AI Edge model</strong>
           <p>
@@ -361,7 +437,7 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
         Local models can make mistakes. They can use matching study guides and have no access to the full
         online library.
       </p>
-      {hasNativeEngine && active?.device && saved && (
+      {(active?.device || active?.system) && saved && (
         <button
           type="button"
           className="offlineAction"
@@ -374,24 +450,33 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
           Use {saved.name} · {modelSize(saved.size)}
         </button>
       )}
-      {active && !active.device && !localLite && (!selected || active.hash !== choice) && (
-        <p>Installing replaces the current model after setup succeeds.</p>
-      )}
+      {active &&
+        !active.device &&
+        !active.system &&
+        !localLite &&
+        !builtIn &&
+        (!selected || active.hash !== choice) && (
+          <p>Installing replaces the current model after setup succeeds.</p>
+        )}
       <div role="status">{message}</div>
       {downloading ? (
         <>
-          <p>Keep this window open until setup finishes. Canceling discards the partial download.</p>
+          <p>
+            {builtIn
+              ? 'Your device manages this download.'
+              : 'Keep this window open until setup finishes. Canceling discards the partial download.'}
+          </p>
           <div className="offlineMeter">
             <progress max={1} value={progress || undefined} aria-label="Model download" />
             {progress > 0 && <span>{Math.round(progress * 100)}%</span>}
           </div>
           <button className="offlineAction" type="button" onClick={cancelDownload}>
-            {selected ? 'Cancel download' : 'Cancel import'}
+            {builtIn ? 'Stop setup' : selected ? 'Cancel download' : 'Cancel import'}
           </button>
         </>
       ) : (
         <>
-          {!localLite && (!selected || active?.hash !== choice) && (
+          {!localLite && !builtIn && (!selected || active?.hash !== choice) && (
             <button
               type="button"
               className="primary"
@@ -411,12 +496,24 @@ export function OfflineModel({ initial, onGuide }: { initial?: string; onGuide?:
               type="button"
               disabled={blocked}
               onClick={() => {
-                choose(offlineCatalog[0].hash)
+                choose(
+                  active.system
+                    ? (device?.hash ??
+                        saved?.hash ??
+                        (hasNativeEngine ? 'device-litert' : offlineCatalog[0].hash))
+                    : offlineCatalog[0].hash,
+                )
                 void removeOffline()
               }}
             >
-              <Trash2 size={16} />
-              {active.session ? 'Close file' : hasNativeEngine ? 'Remove ' + active.name : 'Remove model'}
+              {!active.system && <Trash2 size={16} />}
+              {active.system
+                ? 'Stop using ' + active.name
+                : active.session
+                  ? 'Close file'
+                  : hasNativeEngine
+                    ? 'Remove ' + active.name
+                    : 'Remove model'}
             </button>
           )}
         </>

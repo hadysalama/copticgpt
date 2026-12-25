@@ -48,6 +48,7 @@ function installBridge({ platform, size }) {
     saves: [],
     spoken: [],
     failures: [],
+    availability: 'disabled',
     offer(id) {
       pending = id
       for (const h of handlers.values()) if (h.event === 'available') h.callback({})
@@ -77,6 +78,10 @@ function installBridge({ platform, size }) {
     CopticFiles: ['saveFile'],
     CopticSpeech: ['speak', 'languages', 'stop'],
   }
+  if (platform === 'ios') {
+    methods.CopticSystemAI = ['status', 'prepare', 'generate', 'cancel', 'unload']
+    if (sessionStorage.getItem('qa.available')) state.availability = 'ready'
+  }
   const installation = () =>
     sessionStorage.getItem('qa.installed')
       ? { installed: true, name: 'private-test-gemma-4-e2b-it.litertlm', size: 2450000000 }
@@ -100,6 +105,29 @@ function installBridge({ platform, size }) {
       const call = plugin + '.' + method
       state.calls.push(call)
       switch (call) {
+        case 'CopticSystemAI.status':
+          return { state: state.availability }
+        case 'CopticSystemAI.prepare':
+          return fail() // Only iOS may manage this model.
+        case 'CopticSystemAI.generate':
+          if (
+            state.availability !== 'ready' ||
+            !options.system?.includes('CopticGPT') ||
+            !options.prompt?.includes('system-mock') ||
+            Object.keys(options).sort().join() !== 'prompt,system'
+          )
+            fail()
+          if (options.prompt.includes('pause-test'))
+            return new Promise((resolve) => {
+              delayedAnswer = resolve
+            })
+          return { text: '<think>suppressed-marker</think>\nBuilt-in answer confirmed.' }
+        case 'CopticSystemAI.cancel':
+          delayedAnswer?.({ text: 'late-reply-marker' })
+          delayedAnswer = undefined
+          return
+        case 'CopticSystemAI.unload':
+          return
         case 'CopticSpeech.languages':
           return { languages: ['en', 'ar'] }
         case 'CopticSpeech.speak':
@@ -398,6 +426,46 @@ async function test(platform, origin) {
     await page.locator('article .prose').nth(1).waitFor()
     await assertClean()
     await settings()
+    assert(!(await page.evaluate(() => window.qaBridge.calls.some((c) => c.startsWith('CopticSystemAI.')))))
+    const systemChoice = dialog.locator('option[value="device-system"]')
+    assert.equal(await systemChoice.count(), ios ? 1 : 0)
+    if (ios) {
+      await dialog.getByLabel('On-device model').selectOption('device-system')
+      await dialog.getByText(/Turn on Apple Intelligence/).waitFor()
+      await remove.waitFor()
+      await page.evaluate(() => {
+        window.qaBridge.availability = 'downloading'
+      })
+      await button('Check again', dialog).click()
+      await dialog.getByText(/Your device is preparing/).waitFor()
+      await page.evaluate(() => {
+        window.qaBridge.availability = 'ready'
+        sessionStorage.setItem('qa.available', '1')
+      })
+      await button('Check again', dialog).click()
+      await button('Use Apple Intelligence', dialog).click()
+      await button('Stop using Apple Intelligence', dialog).waitFor()
+      await close()
+      await page.reload()
+      await button('CopticGPT Offline').waitFor()
+      await page.waitForFunction(() => window.qaBridge.calls.includes('CopticSystemAI.status'))
+      await send('system-mock pause-test')
+      await page.waitForFunction(() => window.qaBridge.calls.includes('CopticSystemAI.generate'))
+      await button('Stop').click()
+      await page.waitForFunction(() => window.qaBridge.calls.includes('CopticSystemAI.cancel'))
+      await send('system-mock question')
+      await page.locator('article .prose').getByText('Built-in answer confirmed.', { exact: true }).waitFor()
+      await assertClean()
+      await settings()
+      await button('Stop using Apple Intelligence', dialog).click()
+      await remove.waitFor()
+      await page.waitForFunction(() => window.qaBridge.calls.includes('CopticSystemAI.unload'))
+      assert(!(await page.evaluate(() => window.qaBridge.calls.includes('CopticLiteRT.remove'))))
+      console.log(
+        platform,
+        'built-in model readiness, activation, offline reply, cancellation and switch back passed',
+      )
+    }
     await remove.click()
     await dialog.getByText('Offline model removed.').waitFor()
     assert(await page.evaluate(() => window.qaBridge.calls.includes('CopticLiteRT.remove')))

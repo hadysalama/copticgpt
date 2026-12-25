@@ -46,6 +46,7 @@ import {
   type Status,
 } from './client.ts'
 import { ReasoningPicker } from './ReasoningPicker.tsx'
+import { changeEffort, resolveEffort } from './modelPreferences.ts'
 import { DevReasoners } from './DevReasoners.tsx'
 import { CompanionGuide } from './CompanionGuide.tsx'
 import { OfflineGuide } from './OfflineGuide.tsx'
@@ -167,26 +168,31 @@ export default function App() {
     navigator.onLine ? 'connecting' : 'unavailable',
   )
   const [attempt, retry] = useState(0)
+  const checkedAt = useRef<number | undefined>(undefined)
   const status = provider ? { ...serverStatus, model: 'custom', models: undefined } : serverStatus
   const [preference, setPreference] = useStored('free-model', '')
-  const selected =
-    status.models?.find((m) => m.id === preference) ?? status.models?.find((m) => m.id === status.model)
-  const model = selected?.id ?? status.model
+  // Keep the initial route for this session, even if a catalog refresh
+  // recommends another model. Switching an explicit preference requires a click.
+  const [initialModel, setInitialModel] = useState<string>()
+  const model = provider ? 'custom' : preference || initialModel || status.model
+  const selected = status.models?.find((m) => m.id === model)
+  const missingModel = !provider && !!model && !selected && (!!status.models || model !== status.model)
   const [restricted, setRestricted] = useStored('restricted', false)
   const dev = serverStatus.stage === 'dev'
   const [sharing, setSharing] = useState<Turn>()
   const [shareLink, setShareLink] = useState('')
   const [report, setReport] = useState('')
   const [busy, setBusy] = useState('')
-  const [levels, setLevels] = useState<Record<string, string>>({})
+  const [levels, setLevels] = useStored<Record<string, string>>('reasoning-levels', {})
   const reasoningSettings = {
     values: levels,
-    busy: !!busy,
-    change: (id: string, value: string) => setLevels((old) => ({ ...old, [id]: value })),
+    busy: !!busy || connection !== 'ready',
+    change: (id: string, value: string) => setLevels((old) => changeEffort(serverStatus, old, id, value)),
   }
   const menu = provider?.paid ? serverStatus.paidMenus?.[provider.paid.id] : selected?.menu
-  const level = levels[provider?.paid?.id ?? selected?.id ?? '']
-  const reasoning = menu?.choices.includes(level) ? level : menu?.default
+  const levelId = provider?.paid?.id ?? selected?.id
+  const { reasoning, missingEffort } = resolveEffort(menu, levelId ? levels[levelId] : undefined)
+  const reviewModel = missingModel || missingEffort || (!!provider?.paid && !menu)
   useEffect(() => {
     if (provider?.paid && !dev) resetProvider()
   }, [provider?.id, dev])
@@ -227,7 +233,7 @@ export default function App() {
   const ModeIcon = modeIcons[mode]
   const local = mode === 'offline'
   const waiting = !local && connection === 'connecting'
-  const onlineUnavailable = !local && (!model || connection !== 'ready')
+  const onlineUnavailable = !local && (!model || reviewModel || connection !== 'ready')
   const web = !local && includeWeb && (!!provider || !restricted)
   const setupNeeded = local && offline.state !== 'ready' && !busy
   const destination =
@@ -253,6 +259,8 @@ export default function App() {
         if (!result.index) throw new Error('Missing library status')
         if (!stopped) {
           qa('ready')
+          checkedAt.current = Date.now()
+          if (result.model) setInitialModel((old) => old ?? result.model ?? undefined)
           setStatus(result)
           setConnection('ready')
         }
@@ -275,6 +283,31 @@ export default function App() {
       controller?.abort()
     }
   }, [attempt])
+  useEffect(() => {
+    if (local || busy || connection !== 'ready') return
+    function refreshModels() {
+      if (document.hidden || !navigator.onLine || checkedAt.current === undefined) return
+      // Match Epignosis's five-minute catalog cache. Coalesce a native resume,
+      // pageshow and visibility change into a single status check.
+      const age = Date.now() - checkedAt.current
+      if (age >= 0 && age < 300_000) return
+      checkedAt.current = undefined
+      setConnection('connecting')
+      retry((n) => n + 1)
+    }
+    // Returning to the chat from offline mode can also leave a stale card.
+    if (panel === 'Settings' || panel === null) refreshModels()
+    document.addEventListener('visibilitychange', refreshModels)
+    window.addEventListener('pageshow', refreshModels)
+    window.addEventListener('focus', refreshModels)
+    const listener = native ? MobileApp.addListener('resume', refreshModels) : undefined
+    return () => {
+      document.removeEventListener('visibilitychange', refreshModels)
+      window.removeEventListener('pageshow', refreshModels)
+      window.removeEventListener('focus', refreshModels)
+      void listener?.then((handle) => handle.remove()).catch(() => {})
+    }
+  }, [local, busy, connection, panel])
   useEffect(() => {
     window.addEventListener('online', reconnect)
     const timer = setInterval(() => setDate(new Date()), 60000)
@@ -943,6 +976,16 @@ export default function App() {
             {restricted && !provider && (
               <p>Some models may be unavailable. Web search is off with this setting.</p>
             )}
+            {missingModel ? (
+              <p role="alert">Your previous free model is unavailable. Choose an AI model below.</p>
+            ) : missingEffort && levelId && (!provider?.paid || menu) ? (
+              <>
+                <p role="alert">This model no longer supports your saved reasoning choice.</p>
+                <button className="row" onClick={() => reasoningSettings.change(levelId, '')}>
+                  Use the current model default
+                </button>
+              </>
+            ) : null}
             {dev && <DevReasoners menus={serverStatus.paidMenus} {...reasoningSettings} />}
             <InstallApp />
             {!provider?.paid && <ProviderSettings />}
@@ -953,12 +996,18 @@ export default function App() {
                   AI model
                   <select
                     aria-label="AI model"
-                    value={model ?? ''}
+                    value={missingModel ? '' : (model ?? '')}
+                    disabled={reasoningSettings.busy}
                     onChange={(e) => {
                       setPreference(e.target.value)
                       setIncludeHistory(false)
                     }}
                   >
+                    {missingModel && (
+                      <option value="" disabled>
+                        Choose a free model
+                      </option>
+                    )}
                     {status.models?.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}
@@ -1267,6 +1316,11 @@ export default function App() {
       {connection === 'unavailable' && navigator.onLine && !busy && (
         <button type="button" className="row" onClick={reconnect}>
           <RefreshCw /> Reconnect
+        </button>
+      )}
+      {!local && connection === 'ready' && reviewModel && !busy && (
+        <button type="button" className="row" onClick={() => open('Settings')}>
+          <Settings /> Review model settings
         </button>
       )}
     </form>

@@ -70,6 +70,8 @@ async function check(browser, simulatedStage) {
     asks = [],
     qa = []
   let status
+  let catalog = mockStatus(simulatedStage)
+  let checks = 0
   await context.route('**/*', async (route) => {
     const req = route.request()
     const url = new URL(req.url())
@@ -107,7 +109,8 @@ async function check(browser, simulatedStage) {
     }
     if (req.method() !== 'GET') return route.abort()
     if (url.pathname === '/api/status') {
-      status = live ? await (await route.fetch({ maxRedirects: 0 })).json() : mockStatus(simulatedStage)
+      checks++
+      status = live ? await (await route.fetch({ maxRedirects: 0 })).json() : catalog
       return route.fulfill({ json: status })
     }
     if (!/^\/(?:assets\/[^/]+|[\w.-]*)$/.test(url.pathname)) return route.abort()
@@ -173,6 +176,81 @@ async function check(browser, simulatedStage) {
       assert.equal(await panel.count(), 0)
       assert.equal(await page.getByLabel('Paid model', { exact: true }).count(), 0)
       assert.equal(await page.locator('input[name=devKey]').count(), 0)
+      if (!live && simulatedStage === 'tester') {
+        const age = () =>
+          page.evaluate(() => {
+            const now = Date.now()
+            Date.now = () => now + 301_000
+          })
+        const resume = () =>
+          page.evaluate(() => {
+            document.dispatchEvent(new Event('visibilitychange'))
+            window.dispatchEvent(new PageTransitionEvent('pageshow'))
+          })
+        const id = catalog.model
+        const free = page.getByLabel('AI model', { exact: true })
+        const effort = page.getByLabel('Reasoning effort', { exact: true })
+        const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('coptic.reasoning-levels')))
+        await effort.selectOption('high')
+        assert.deepEqual(await saved(), { [id]: 'high' })
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await button('CopticAgent').waitFor()
+        await settings()
+        assert.equal(await effort.inputValue(), 'high')
+        await button('Close').click()
+        const question = page.getByLabel('Ask a question')
+        await question.fill('Synthetic draft')
+        await resume()
+        assert.equal(checks, 2)
+        // An expired card must not quietly downgrade the saved setting.
+        catalog.models[0].menu = { choices: ['low'], default: 'low' }
+        await age()
+        await settings()
+        await button('Use the current model default').waitFor()
+        assert.equal(checks, 3)
+        await button('Close').click()
+        assert(await button('Send question').isDisabled())
+        await button('Review model settings').click()
+        await button('Use the current model default').click()
+        assert.deepEqual(await saved(), {})
+        await button('Close').click()
+        assert(await button('Send question').isEnabled())
+        // A foreground refresh may replace the server's recommendation. A
+        // user must select the new route before sending their existing draft.
+        catalog = {
+          ...catalog,
+          model: 'synthetic/next:free',
+          models: [{ id: 'synthetic/next:free', name: 'Next', reasoning: false }],
+        }
+        await age()
+        await resume()
+        await button('Review model settings').waitFor()
+        assert.equal(checks, 4)
+        assert(await button('Send question').isDisabled())
+        assert.equal(await question.inputValue(), 'Synthetic draft')
+        await button('Review model settings').click()
+        assert.equal(await free.inputValue(), '')
+        await free.selectOption(catalog.model)
+        await button('Close').click()
+        assert(await button('Send question').isEnabled())
+        assert.equal(asks.length, 0)
+        await button('CopticAgent').click()
+        await page.locator('dialog .modeOption').filter({ hasText: 'CopticGPT Offline' }).click()
+        await age()
+        await resume()
+        await settings()
+        await button('Close').click()
+        assert.equal(checks, 4)
+        assert.equal(asks.length, 0)
+        await button('CopticGPT Offline').click()
+        const updated = page.waitForResponse((response) => response.url() === origin + '/api/status')
+        await page.locator('dialog .modeOption').filter({ hasText: 'CopticAgent' }).click()
+        await updated
+        await button('CopticAgent').waitFor()
+        assert.equal(checks, 5)
+        assert.equal(asks.length, 0)
+        console.log('Effort persistence, stale cards, route review and offline privacy passed')
+      }
       assert.deepEqual(failures, [])
       console.log(stage, 'slogan and hidden paid controls passed')
       return
@@ -278,6 +356,18 @@ async function check(browser, simulatedStage) {
     await page.getByLabel('AI model', { exact: true }).waitFor()
     await openPanel()
     assert.equal(await panel.locator('[name=devKey]').inputValue(), '')
+    if (!live) {
+      const levels = await page.evaluate(() => JSON.parse(localStorage.getItem('coptic.reasoning-levels')))
+      assert.deepEqual(levels, { [flash.id]: initial, [toggle.id]: 'off' })
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await button('CopticAgent').waitFor()
+      await settings()
+      await openPanel()
+      assert.equal(await panel.locator('[name=devKey]').inputValue(), '')
+      assert.equal(await reasoning.inputValue(), initial)
+      await paid.selectOption(toggle.id)
+      assert.equal(await reasoning.inputValue(), 'off')
+    }
     console.log(
       'Calculator, paid-session switching, routing, local data and telemetry privacy checks passed without paid traffic',
     )

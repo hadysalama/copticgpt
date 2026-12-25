@@ -13,6 +13,13 @@ import {
   ExternalLink,
   FileText,
   Flame,
+  Footprints,
+  HandHeart,
+  Landmark,
+  Sunrise,
+  Cross,
+  Droplets,
+  DoorOpen,
   Globe,
   GraduationCap,
   Library,
@@ -30,6 +37,7 @@ import {
   X,
 } from 'lucide-react'
 import { guides, safetyAnswer, sourceLink, topics, type Guide, type Turn } from './library.ts'
+import { orthodoxyChapters } from './orthodoxyGuides.ts'
 import { modes, request, type Status, type Mode } from './client.ts'
 
 export const symbols: Record<string, typeof BookOpen> = {
@@ -39,6 +47,13 @@ export const symbols: Record<string, typeof BookOpen> = {
   Liturgy: Church,
   Psalmody: Music,
   Ministry: GraduationCap,
+  Foundations: Sunrise,
+  Christ: Cross,
+  Sacraments: Droplets,
+  Church: HandHeart,
+  'Daily life': Footprints,
+  Newcomers: DoorOpen,
+  History: Landmark,
 }
 export const modeIcons = { agent: Workflow, ai: Sparkles, deep: Brain, offline: WifiOff }
 export function Dialog({
@@ -219,6 +234,32 @@ export function LibraryPanel({
               </button>
             ))}
           </div>
+          {topic === 'All' && !q && (
+            <details className="studyCourse">
+              <summary>
+                <span>
+                  What is Coptic Orthodoxy?<small>Follow the lessons in order</small>
+                </span>
+                <ChevronDown />
+              </summary>
+              {orthodoxyChapters.map(({ title, ids }) => (
+                <details key={title}>
+                  <summary>{title}</summary>
+                  {ids.map((id) => {
+                    const g = guides.find((item) => item.id === id)
+                    return (
+                      g && (
+                        <button className="row" key={id} onClick={() => open(g)}>
+                          <span>{g.question}</span>
+                          <ChevronRight />
+                        </button>
+                      )
+                    )
+                  })}
+                </details>
+              ))}
+            </details>
+          )}
           {filtered.map((g) => {
             const Icon = symbols[g.topic]
             return (
@@ -300,7 +341,8 @@ const formats = [
 type Format = (typeof formats)[number]['id']
 
 export function CreateDocument({ turn }: { turn: Turn }) {
-  if (turn.kind !== 'AI' || turn.workflow !== 'agent') return null
+  if (turn.kind !== 'Offline' && turn.kind !== 'Guide' && (turn.kind !== 'AI' || turn.workflow !== 'agent'))
+    return null
   return <ExportOptions key={turn.requestId ?? turn.question + turn.answer} turn={turn} />
 }
 
@@ -532,7 +574,8 @@ export function AnswerSources({ turn, provisional = false }: { turn: Turn; provi
           return (
             <div key={i} className={link ? 'linkedSource' : undefined}>
               {link ? <Globe aria-hidden="true" /> : <BookOpen aria-hidden="true" />}
-              {(turn.kind === 'AI' || (turn.kind === 'Guide' && turn.sources.length > 1)) && (
+              {(turn.kind === 'AI' ||
+                ((turn.kind === 'Guide' || turn.kind === 'Offline') && turn.sources.length > 1)) && (
                 <span>[{i + 1}]</span>
               )}
               {href ? (

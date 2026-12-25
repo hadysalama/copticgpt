@@ -46,7 +46,7 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
           <strong>{model.name}</strong> <span className="offlineSize">{modelSize(model.size)}</span>
           <span className="offlineReason">{reason}</span>
           {available != null && available < model.size && (
-            <span className="offlineSpace">Free up space before downloading this model.</span>
+            <span className="offlineSpace">Open a file for one session or free space for a saved copy.</span>
           )}
         </span>
         <ChevronRight aria-hidden="true" />
@@ -56,14 +56,32 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
 
   return (
     <section className="offlineGuide" aria-label="Offline setup">
+      <h3>Choosing an offline model</h3>
       <p>
-        Study guides work without a model. For text chat, choose a model and tap{' '}
-        <strong>Download model</strong> while online.
+        For an AI answer, select a model and tap <strong>Download model</strong> while connected. The Bible,
+        Church Father references, calendar and study guides work without a model.
       </p>
       {recommendation(picks[0])}
       <details>
         <summary>Compare three alternatives</summary>
         {picks.slice(1).map(recommendation)}
+      </details>
+      <details>
+        <summary>Bringing Gemma from an iPhone</summary>
+        <p>
+          Keep your Google AI Edge Gallery download in that app. Its native Gemma 4 E2B and E4B files use a
+          different format from the browser builds.
+        </p>
+        <p>
+          Start with Gemma 4 E2B-IT Q3_K_S if your phone has enough memory. Select{' '}
+          <strong>Save to Files</strong>, then <strong>Use from Files</strong> and pick the matching GGUF.
+          This saves space by avoiding a second copy. Keep the app open while the file is checked.
+        </p>
+        <p>
+          Google also offers experimental WebGPU files ending in <strong>-gpu.litertlm</strong> or{' '}
+          <strong>-web.litertlm</strong>. A browser can support WebGPU and still run out of memory for a large
+          model.
+        </p>
       </details>
       <details>
         <summary>Set up and test offline</summary>
@@ -84,8 +102,13 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
           </li>
         </ol>
         <p>
-          Offline chat can use matching study guides. It can’t search the web or the full library. Check
-          quotations against the original texts.
+          Try “Fathers on 1 John 5:16”, “Compare John 3:16 in English and Arabic” or “When is the Sixth Hour?”
+          The references work offline. Opening an external source needs a connection.
+        </p>
+        <p>
+          To listen or dictate without a connection, download your voice options under{' '}
+          <strong>Settings</strong> → <strong>Voice</strong>. Check the transcript before sending it. To keep
+          a reading, open it in offline chat and save it or export a document, presentation or spreadsheet.
         </p>
       </details>
       <details>

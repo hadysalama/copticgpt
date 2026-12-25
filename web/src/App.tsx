@@ -24,6 +24,8 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Mic,
+  Smartphone,
   Share2,
   Square,
   Sun,
@@ -46,11 +48,16 @@ import { ReasoningPicker } from './ReasoningPicker.tsx'
 import { DevReasoners } from './DevReasoners.tsx'
 import { CompanionGuide } from './CompanionGuide.tsx'
 import { OfflineGuide } from './OfflineGuide.tsx'
+import { VoiceSettings, Dictate, ReadAloud, useDictating } from './voice.tsx'
+import { releaseAudio } from './voiceAudio.ts'
+import { OfflineCalendar } from './OfflineCalendar.tsx'
+import { GuidePassage, OfflineScripture } from './OfflineScripture.tsx'
+import { studyRequest } from './offlineStudy.ts'
 import { OfflineModel } from './OfflineModel.tsx'
 import { completeWithProvider, type Prepared, useProvider, resetProvider } from './provider.ts'
 import { InstallApp } from './InstallApp.tsx'
 import { ProviderSettings } from './ProviderSettings.tsx'
-import { runOffline, useOffline } from './offline.ts'
+import { runOffline, useOffline, matchingOfflineGuide } from './offline.ts'
 import { guides, localAnswer, reflections, safetyAnswer, type Guide, type Turn } from './library.ts'
 import {
   AnswerSources,
@@ -92,6 +99,7 @@ type Panel =
   | 'Search chats'
   | 'Saved answers'
   | 'Settings'
+  | 'Voice'
   | 'About & privacy'
   | 'Today'
   | 'Choose a mode'
@@ -138,6 +146,7 @@ export default function App() {
   const [chosen, setMode] = useState<Mode>()
   const [includeWeb, setWeb] = useState(false)
   const offline = useOffline()
+  const dictating = useDictating()
   const [offlineChoice, chooseOffline] = useState<string>()
   const provider = useProvider()
   const [serverStatus, setStatus] = useState<Status>({ model: null, index: 'guides', books: 0 })
@@ -316,6 +325,7 @@ export default function App() {
             'Search chats': 'chats',
             'Saved answers': 'saved',
             Settings: 'settings',
+            Voice: 'voice',
             [companionTitle]: 'companions',
             'About & privacy': 'about',
             Today: 'today',
@@ -340,6 +350,7 @@ export default function App() {
     setEvidence(undefined)
   }
   function go(id: string) {
+    releaseAudio()
     resetDraft()
     qa(id ? 'open_chat' : 'new_chat')
     cancel()
@@ -365,9 +376,18 @@ export default function App() {
     go('')
     add(localAnswer(g.question), { id: newId(), turns: [] })
   }
+  function showReading(turn: Turn) {
+    releaseAudio()
+    setMode('offline')
+    setWeb(false)
+    setError('')
+    close()
+    setMobile(false)
+    add(turn)
+  }
   async function ask(text: string) {
     const question = text.trim()
-    if (!question || busy) return
+    if (!question || busy || dictating || text.length > 1200) return
     setError('')
     setEvidence(undefined)
     const safety = safetyAnswer(question)
@@ -379,10 +399,6 @@ export default function App() {
     if (onlineUnavailable) return
     if (!local && provider?.paid && (!dev || !menu)) {
       setError('Reconnect to check the paid model or switch back to a free model in Settings.')
-      return
-    }
-    if (local && offline.state !== 'ready') {
-      setError(offline.message || 'Set up CopticGPT Offline to ask questions on this device.')
       return
     }
     const permission = destination + (!provider && restricted && !web ? '/zdr' : '/allow-retention')
@@ -400,8 +416,25 @@ export default function App() {
     const timeout = local ? undefined : setTimeout(() => controller.abort(), 185000)
     try {
       if (local) {
+        const study = await studyRequest(question, offline.state === 'ready')
+        if (controller.signal.aborted) return
+        if (study.turn) {
+          add(study.turn)
+          return
+        }
+        if (offline.state !== 'ready') {
+          if (matchingOfflineGuide(question)) {
+            add({ ...localAnswer(question), kind: 'Offline', model: 'Study guide' })
+          } else {
+            setDraft(question)
+            setError(
+              'Try a Bible reference, a prayer hour or the Coptic date. Choose a model for other offline questions.',
+            )
+          }
+          return
+        }
         const previous = turns.filter((t) => t.kind === 'Offline')
-        const result = await runOffline(question, previous, controller.signal)
+        const result = await runOffline(question, previous, controller.signal, study.reading)
         if (!controller.signal.aborted) add({ ...result, kind: 'Offline' })
         return
       }
@@ -670,28 +703,34 @@ export default function App() {
       case 'Offline guide & tools':
         return (
           <>
+            <OfflineScripture onRead={showReading} busy={!!busy || dictating} />
+            <details className="offlineSection">
+              <summary>Coptic calendar, Synaxarium &amp; Agpeya</summary>
+              <OfflineCalendar />
+            </details>
+            <button className="row" onClick={() => open('Voice')}>
+              <Mic /> Dictation and reading aloud <ChevronRight />
+            </button>
+            <button className="row" onClick={() => open('Study library')}>
+              <LibraryBig /> Browse study guides <ChevronRight />
+            </button>
             <OfflineGuide
               chooseModel={(hash) => {
                 chooseOffline(hash)
                 open('Offline models')
               }}
             />
-            <button className="row" onClick={() => open('Study library')}>
-              <LibraryBig />
-              Browse study guides
-              <ChevronRight />
-            </button>
-            <button className="row" onClick={() => open('Today')}>
-              <CalendarDays />
-              Today in the Coptic calendar
-              <ChevronRight />
-            </button>
           </>
         )
+      case 'Voice':
+        return <VoiceSettings />
       case 'Settings':
         return (
           <>
             {dev && <p>Dev preview · {serverStatus.release}</p>}
+            <button className="row" onClick={() => open('Voice')}>
+              <Mic /> Voice
+            </button>
             <label className="row">
               <input
                 type="checkbox"
@@ -942,6 +981,9 @@ export default function App() {
           }
         }}
       />
+      {draft.length > 1200 && (
+        <p role="alert">Shorten your question by {draft.length - 1200} characters before sending.</p>
+      )}
       <div className="tools">
         <button
           className="mode"
@@ -989,6 +1031,15 @@ export default function App() {
             {web && <Check aria-hidden="true" />}
           </button>
         )}
+        <Dictate
+          busy={!!busy}
+          onSetup={() => open('Voice')}
+          onTranscript={(text) => {
+            if (local && !chosen) setMode('offline')
+            setDraft((previous) => (previous.trim() ? previous.trimEnd() + ' ' : '') + text)
+            input.current?.focus()
+          }}
+        />
         {busy ? (
           <button
             className="send"
@@ -1009,7 +1060,7 @@ export default function App() {
             className="send"
             type="submit"
             aria-label="Send question"
-            disabled={!draft.trim() || setupNeeded || onlineUnavailable}
+            disabled={dictating || !draft.trim() || draft.length > 1200 || onlineUnavailable}
           >
             <ArrowUp />
           </button>
@@ -1024,6 +1075,10 @@ export default function App() {
   )
   const setup = (
     <section className="offlineSetup">
+      <p>
+        Try “1 John 5:16”, “Fathers on 1 John 5:16” or “What’s the Coptic date today?” before installing a
+        model.
+      </p>
       <OfflineModel onGuide={() => open('Offline guide & tools')} />
       <button className="row" onClick={() => open('Study library')}>
         <LibraryBig /> Browse study guides <ChevronRight />
@@ -1068,6 +1123,9 @@ export default function App() {
           <button onClick={() => open('Study library')}>
             <LibraryBig />
             Study library
+          </button>
+          <button onClick={() => open('Offline guide & tools')}>
+            <Smartphone /> Offline tools
           </button>
           <button onClick={() => open('Saved answers')}>
             <Bookmark />
@@ -1180,7 +1238,10 @@ export default function App() {
                       )
                     })}
                   </div>
-                  <button className="refresh" onClick={() => setRound((round + 1) % 3)}>
+                  <button
+                    className="refresh"
+                    onClick={() => setRound((round + 1) % Math.ceil(guides.length / 4))}
+                  >
                     <RefreshCw />
                     More questions
                   </button>
@@ -1225,6 +1286,7 @@ export default function App() {
                       {t.answer}
                     </div>
                     <AnswerSources turn={t} />
+                    <GuidePassage turn={t} />
                     <CreateDocument turn={t} />
                     <div className="actions">
                       <button
@@ -1242,6 +1304,7 @@ export default function App() {
                       >
                         <Share2 />
                       </button>
+                      <ReadAloud text={t.answer} language={replyLanguage} onSetup={() => open('Voice')} />
                       {(t.kind === 'AI' || (t.kind === 'Search' && t.requestId)) && (
                         <button
                           aria-label="Report answer"
@@ -1282,7 +1345,11 @@ export default function App() {
                     )}
                   </>
                 )}
-                {setupNeeded && setup}
+                {local && !busy && (
+                  <button className="row" onClick={() => open('Offline guide & tools')}>
+                    <Smartphone /> Offline guide &amp; tools <ChevronRight />
+                  </button>
+                )}
                 <div ref={bottom} />
               </div>
             </div>

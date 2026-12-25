@@ -11,6 +11,7 @@ export const actions = [
   'menu',
   'close',
   'settings',
+  'voice',
   'about',
   'companions',
   'offline_guide',

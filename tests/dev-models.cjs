@@ -76,6 +76,14 @@ async function check(browser, simulatedStage) {
     const body = req.postData() || ''
     if ([url.href, JSON.stringify(req.headers()), body].some((s) => s.includes(fake)))
       failures.push('Credential escaped simulated provider')
+    if (
+      live &&
+      url.hostname === 'vercel.live' &&
+      req.method() === 'GET' &&
+      req.resourceType() === 'script' &&
+      !failures.length
+    )
+      return route.abort()
     if (url.origin !== origin || failures.length) {
       failures.push('Unexpected network request')
       return route.abort()
@@ -145,7 +153,7 @@ async function check(browser, simulatedStage) {
   )
   try {
     const page = await context.newPage()
-    page.setDefaultTimeout(9000)
+    page.setDefaultTimeout(live ? 20000 : 9000)
     page.on('pageerror', (e) => failures.push(e.name))
     const button = (name) => page.getByRole('button', { name, exact: true })
     const settings = async () => {

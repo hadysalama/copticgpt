@@ -37,6 +37,7 @@ import {
   X,
 } from 'lucide-react'
 import { guides, safetyAnswer, sourceLink, topics, type Guide, type Turn } from './library.ts'
+import { commentaryEditions } from './commentaryEditions.ts'
 import { orthodoxyChapters } from './orthodoxyGuides.ts'
 import { saveMobileFile } from './mobileFiles.ts'
 import { modes, native, request, type Status, type Mode } from './client.ts'
@@ -569,6 +570,29 @@ export function ResearchProgress({
   )
 }
 
+function FurtherReading({ turn }: { turn: Turn }) {
+  const reading = commentaryEditions(turn.question)
+  if (!reading) return null
+  const cited = new Set(turn.sources.map((_, i) => sourceLink(turn, i)?.href))
+  const links = reading.links.filter(({ href }) => !cited.has(href))
+  if (!links.length) return null
+  return (
+    <section lang={reading.lang} dir={reading.lang === 'ar' ? 'rtl' : 'ltr'} aria-label={reading.heading}>
+      <small>{reading.heading}</small>
+      {links.map(({ href, title, authors }) => (
+        <a className="row" key={href} href={href} hrefLang="ar" target="_blank" rel="noopener noreferrer">
+          <BookOpen aria-hidden="true" />
+          <span dir="auto" style={{ textAlign: 'start' }}>
+            {title}
+            <small>{authors}</small>
+          </span>
+          <ExternalLink aria-hidden="true" />
+        </a>
+      ))}
+    </section>
+  )
+}
+
 export function AnswerSources({ turn, provisional = false }: { turn: Turn; provisional?: boolean }) {
   const tools = Array.isArray(turn.tools)
     ? turn.tools.filter((item) => typeof item === 'string' && item.trim())
@@ -609,6 +633,7 @@ export function AnswerSources({ turn, provisional = false }: { turn: Turn; provi
           )
         })}
       </div>
+      {!provisional && turn.kind !== 'Help' && <FurtherReading turn={turn} />}
       {!provisional && turn.debug && (
         <details className="devTrace">
           <summary>

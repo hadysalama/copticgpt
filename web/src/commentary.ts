@@ -7,7 +7,7 @@ export const writers = [
   {
     label: 'Fekry',
     collection: 'Fr. Antonios Fekry',
-    names: /\bf[ei]kr[yi]\b|(?<!\p{L})و?فكر[يى](?!\p{L})/u,
+    names: /\bf[ei]kr[yi]\b|(?:^|[^\p{L}])و?فكر[يى](?!\p{L})/u,
   },
   {
     label: 'Lamei',

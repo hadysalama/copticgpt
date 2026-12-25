@@ -244,7 +244,9 @@ export async function saveModel(
     async function flush() {
       if (file) {
         try {
-          await file.write(block.subarray(0, used))
+          // Some WebKit versions write the entire backing buffer of a view.
+          // Give the last partial block its own exact-length buffer.
+          await file.write(used === blockSize ? block : block.slice(0, used))
         } catch (err) {
           throw new StorageFailure(err)
         }

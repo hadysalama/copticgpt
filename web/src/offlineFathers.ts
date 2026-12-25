@@ -1,3 +1,5 @@
+import { modernSelection } from './commentary.ts'
+
 // The CCEL references may occur in a footnote. A page citation alone does
 // not imply that the writer expounded the verse or endorsed a particular view.
 type Reference = { verse: string; source: string; url?: string }
@@ -80,6 +82,16 @@ export async function offlineFathers(reference: string): Promise<Reference[]> {
     }
   }
   return found
+}
+
+// Resolve the exact book and verse in the edition before selecting notes.
+// The standalone Fathers tab remains confined to patristic sources.
+export async function offlineCommentaries(question: string, reference: string) {
+  const rows = await offlineFathers(reference)
+  const first = rows[0]?.verse
+  if (!first || rows.some((r) => r.verse !== first)) return { fathers: rows, modern: [] }
+  const { notes, includeFathers } = modernSelection(question, first)
+  return { fathers: includeFathers ? rows : [], modern: notes }
 }
 
 // Original summaries for individually checked passages only. The linked page

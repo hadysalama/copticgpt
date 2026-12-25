@@ -1,5 +1,6 @@
 import type { Passage } from '../epignosis/pinecone.ts'
 import { test } from 'node:test'
+import { scriptureBooks } from '../epignosis/scripture.ts'
 import assert from 'node:assert/strict'
 import { parseVerse, references, passagesFromPages, asksForFathers } from '../epignosis/verses.ts'
 import { research, sourceLinks } from '../epignosis/research.ts'
@@ -364,4 +365,27 @@ test('the planner may decline a lookup, and a direct answer is not discarded for
   })
   assert.equal(state.result?.answer, 'Welcome!')
   assert.deepEqual(events, ['planner', 'answer'])
+})
+
+test('every offline title resolves to the same book online in English and Arabic', () => {
+  assert.equal(scriptureBooks.length, 81)
+  for (const { aliases, code } of scriptureBooks) {
+    for (const title of aliases.slice(0, 2)) {
+      assert.equal(parseVerse('Explain ' + title + ' ١:١')?.key, code + '.1.1', title)
+    }
+  }
+  for (const q of [
+    '4 John 5:16',
+    '٤ يوحنا ٥:١٦',
+    'IV John 5:16',
+    '9 Cor 1:1',
+    'كتاب ٧ طوبيا ١:١',
+    'at 5:16',
+  ]) {
+    assert.equal(parseVerse(q), undefined, q)
+  }
+  assert.equal(parseVerse('تفسير رِسَالَة يُوحَنَّا الثَّانية ۱：۳')?.key, '2John.1.3')
+  assert.equal(parseVerse('تفسير سفر طوبيت ۴:۳')?.key, 'Tob.4.3')
+  assert.equal(parseVerse('3 Macc 2:4')?.key, '3Macc.2.4')
+  assert.equal(parseVerse('1 John 5:16 and John 5:16')?.key, '1John.5.16')
 })

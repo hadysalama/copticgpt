@@ -2,119 +2,65 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { normalize } from './terms.ts'
 import type { Passage } from './pinecone.ts'
+import { scriptureBooks } from './scripture.ts'
 
-// OSIS abbreviations match the Scripture references in the CCEL editions.
-// Longest match first preserves the distinction between John and 1 John.
-const names = [
-  '1Esd 1Esdras',
-  '2Esd 2Esdras',
-  '3Macc 3Maccabees',
-  'Bel',
-  'Sus Susanna',
-  'PrAzar',
-  'Gen Genesis Ge Gn تكوين التكوين',
-  'Exod Exodus Ex خروج الخروج',
-  'Lev Leviticus Lv',
-  'Num Numbers Nm',
-  'Deut Deuteronomy Dt',
-  'Josh Joshua Jos',
-  'Judg Judges Jdg',
-  'Ruth Ru',
-  '1Sam 1Samuel',
-  '2Sam 2Samuel',
-  '1Kgs 1Kings 1Ki',
-  '2Kgs 2Kings 2Ki',
-  '1Chr 1Chronicles 1Ch',
-  '2Chr 2Chronicles 2Ch',
-  'Ezra',
-  'Neh Nehemiah',
-  'Tob Tobit',
-  'Jdt Judith',
-  'Esth Esther',
-  '1Macc 1Maccabees',
-  '2Macc 2Maccabees',
-  'Job',
-  'Ps Psalms Psalm Psa Pss مزمور المزامير مز',
-  'Prov Proverbs Prv',
-  'Eccl Ecclesiastes',
-  'Song SongofSongs SongofSolomon',
-  'Wis Wisdom',
-  'Sir Sirach',
-  'Isa Isaiah Is إشعياء اشعياء',
-  'Jer Jeremiah',
-  'Lam Lamentations',
-  'Bar Baruch',
-  'Ezek Ezekiel Eze',
-  'Dan Daniel',
-  'Hos Hosea',
-  'Joel',
-  'Amos',
-  'Obad Obadiah',
-  'Jonah',
-  'Mic Micah',
-  'Nah Nahum',
-  'Hab Habakkuk',
-  'Zeph Zephaniah',
-  'Hag Haggai',
-  'Zech Zechariah',
-  'Mal Malachi',
-  'Matt Matthew Mt متى مت',
-  'Mark Mk Mr مرقس مر',
-  'Luke Lk لو لوقا',
-  'John Jn Jhn يوحنا يو',
-  'Acts Act أع أعمال',
-  'Rom Romans Ro رو رومية',
-  '1Cor 1Corinthians 1Co 1كو 1كورنثوس',
-  '2Cor 2Corinthians 2Co 2كو 2كورنثوس',
-  'Gal Galatians',
-  'Eph Ephesians',
-  'Phil Philippians Php',
-  'Col Colossians',
-  '1Thess 1Thessalonians 1Th',
-  '2Thess 2Thessalonians 2Th',
-  '1Tim 1Timothy 1Ti',
-  '2Tim 2Timothy 2Ti',
-  'Titus Tit',
-  'Phlm Philemon',
-  'Heb Hebrews',
-  'Jas James Jam',
-  '1Pet 1Peter 1Pt 1Pe',
-  '2Pet 2Peter 2Pt 2Pe',
-  '1John 1Jn 1Jhn 1يوحنا 1يو',
-  '2John 2Jn 2Jhn 2يوحنا 2يو',
-  '3John 3Jn 3Jhn 3يوحنا 3يو',
-  'Jude',
-  'Rev Revelation Apocalypse رؤيا رؤ',
-]
-const aliases = new Map<string, string>()
-for (const line of names) {
-  const [code, ...rest] = line.split(' ')
-  for (const name of [code, ...rest]) aliases.set(normalize(name), code)
+// Keep different spellings of a book together without changing the text
+// shown in a source or the natural language used for the full-text query.
+function fold(value: string) {
+  return normalize(value)
+    .replace(/[\p{M}\p{Cf}]/gu, '')
+    .replace(/[ٱأإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
 }
-const reference = new RegExp(
-  '(?<![\\p{L}\\p{N}])(' +
-    [...aliases.keys()]
-      .sort((a, b) => b.length - a.length)
-      .map((n) => n.replace(/^([123])/, '$1\\s*'))
-      .join('|') +
-    ')\\.?\\s*(\\d{1,3})\\s*[:.]\\s*(\\d{1,3})(?!\\d)',
-  'u',
-)
+
+const aliases = new Map<string, string>()
+// Standalone CCEL names for the additions to Daniel.
+const additions = [
+  { code: 'Sus', aliases: ['Susanna', 'سوسنة'] },
+  { code: 'Bel', aliases: ['Bel and the Dragon', 'بيل والتنين'] },
+  { code: 'PrAzar', aliases: ['Prayer of Azariah', 'صلاة عزريا'] },
+]
+for (const book of [...scriptureBooks, ...additions]) {
+  for (const name of [book.code, ...book.aliases]) {
+    const key = fold(name).replace(/[.\s()]/g, '')
+    // These short forms are also common words before a time of day.
+    if (!/^(?:am|في|هو|لا|اي|ام)$/.test(key)) aliases.set(key, book.code)
+  }
+}
+
+// Match a full book immediately before the verse, longest first. This keeps
+// "1 John" separate from "John" even when a user mixes languages or digits.
+const address = /(?<!\d)(\d{1,3})\s*[:.]\s*(\d{1,3})(?!\d)/gu
 export function parseVerse(question: string) {
-  const normalized = normalize(question)
+  const normalized = fold(question)
     .replace(/\b(first|1st|i)\s+/g, '1 ')
     .replace(/\b(second|2nd|ii)\s+/g, '2 ')
     .replace(/\b(third|3rd|iii)\s+/g, '3 ')
-    .replace(/يوحنا (?:الأولى|الاولى)/g, '1يوحنا')
-    .replace(/song of (songs|solomon)/g, 'songof$1')
-  const m = reference.exec(normalized)
-  if (!m || !Number(m[2]) || !Number(m[3])) return
-  const book = aliases.get(m[1].replace(/\s/g, ''))!
-  return {
-    key: [book, +m[2], +m[3]].join('.'),
-    label: book.replace(/^(\d)/, '$1 ') + ' ' + Number(m[2]) + ':' + Number(m[3]),
+    .replace(/\b(fourth|4th|iv)\s+/g, '4 ')
+  for (const match of normalized.matchAll(address)) {
+    const chapter = Number(match[1])
+    const verse = Number(match[2])
+    if (!chapter || !verse) continue
+    const prefix = normalized
+      .slice(Math.max(0, match.index - 120), match.index)
+      .replace(/[\s.)]+$/gu, '')
+      .match(/[\p{L}\p{N}\s(]+$/u)?.[0]
+      .trim()
+    if (!prefix) continue
+    const words = prefix.replaceAll('(', ' ').split(/\s+/).slice(-8)
+    for (let i = 0; i < words.length; i++) {
+      const book = aliases.get(words.slice(i).join(''))
+      if (!book) continue
+      // An unrecognized ordinal must never turn into a Gospel lookup.
+      if (i && /^\d+(?:st|nd|rd|th)?$/.test(words[i - 1]) && !/^\d/.test(book)) break
+      return {
+        key: [book, chapter, verse].join('.'),
+        label: book.replace(/^(\d)/, '$1 ') + ' ' + chapter + ':' + verse,
+      }
+    }
   }
 }
+
 export function asksForFathers(question: string) {
   return /\b(ecfs?|(?:church|early|holy|apostolic|desert) fathers?|fathers|patristic\w*|catena(?:bible)?|new advent|augustine|ambrose|athanasius|cyril|chrysostom|origen|clement|tertullian|jerome|gregory|basil)\b|الآباء|الاباء|آبائي|pères de l.église|padres de la iglesia/i.test(
     question,

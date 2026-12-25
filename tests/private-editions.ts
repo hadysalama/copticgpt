@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { DatabaseSync } from 'node:sqlite'
 import { fatherEdition } from '../web/src/fatherEditions.ts'
+import { modernNotes } from '../web/src/commentary.ts'
 
 const filename = process.argv[2]
 if (!filename) throw Error('Supply the path to library.sqlite.')
@@ -14,7 +15,7 @@ const db = new DatabaseSync(filename, { readOnly: true })
 const pages = new Set<string>()
 try {
   const rows = db.prepare(
-    "select title,locations from docs where title like '% · NPNF %' or title like '% · ANF %'",
+    "select title,locations from docs where title like '% · NPNF %' or title like '% · ANF %' or title like 'Fr. %'",
   )
   for (const { title, locations } of rows.iterate()) {
     if (typeof title !== 'string' || typeof locations !== 'string') throw Error('Invalid library row')
@@ -36,5 +37,6 @@ for (const [verse, pairs] of Object.entries(index.refs)) {
     }
   }
 }
-console.log({ references: total, mapped: joined, missing: total - joined, firstJohn516: john })
-if (!total || joined !== total || !john) process.exitCode = 1
+const modern = modernNotes.filter((n) => pages.has(n.source)).length
+console.log({ references: total, mapped: joined, missing: total - joined, firstJohn516: john, modern })
+if (!total || joined !== total || !john || modern !== modernNotes.length) process.exitCode = 1

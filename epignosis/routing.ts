@@ -22,9 +22,3 @@ export function intent(question: string) {
     (personal || conversation.test(question.trim()) || drafting.test(question))
   return { direct, personal, online }
 }
-
-export function broadCommentary(question: string) {
-  return /\b(?:all|every|available|any|various|different)\s+(?:the\s+)?(?:available\s+)?(?:commentar(?:y|ies)|commentators?|interpretations?)\b|جميع التفاسير|كل التفاسير/iu.test(
-    question,
-  )
-}

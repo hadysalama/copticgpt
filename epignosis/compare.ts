@@ -1,112 +1,29 @@
-import { broadCommentary } from './routing.ts'
+import { scriptureBooks } from './scripture.ts'
+import { broadCommentary, writers, namedWriters } from '../web/src/commentary.ts'
 import type { Passage } from './pinecone.ts'
 import { normalize, tokens } from './terms.ts'
 import { asksForFathers, parseVerse } from './verses.ts'
 
-type Comparison = { label: string; query: string; collection: string }
+type Comparison = { label: string; query: string; collection: string; verse?: string }
 
-const writers = [
-  {
-    label: 'Malaty',
-    collection: 'Fr. Tadros Y. Malaty',
-    names: /\b(?:malat[yi]|melat[yi]|tadrou?s)\b|تادرس|ملط[يى]/u,
-  },
-  {
-    label: 'Fekry',
-    collection: 'Fr. Antonios Fekry',
-    names: /\bf[ei]kr[yi]\b|(?<!\p{L})و?فكر[يى](?!\p{L})/u,
-  },
-  {
-    label: 'Lamei',
-    collection: 'Fr. Dawood Lamei',
-    names: /\blam(?:ei|ie|e[’']?[iy]|[iy])\b|لا?مع[يى]/u,
-  },
-]
-
-// Translate the verse parser's OSIS identifiers into the titles used by the
-// library. Keep numbered books separate, even for abbreviated Arabic queries.
-const books: Record<string, string> = {
-  Gen: 'Genesis',
-  Exod: 'Exodus',
-  Lev: 'Leviticus',
-  Num: 'Numbers',
-  Deut: 'Deuteronomy',
-  Josh: 'Joshua',
-  Judg: 'Judges',
-  Sam: 'Samuel',
-  Kgs: 'Kings',
-  Chr: 'Chronicles',
-  Neh: 'Nehemiah',
-  Tob: 'Tobit',
-  Jdt: 'Judith',
-  Esth: 'Esther',
-  Macc: 'Maccabees',
-  Ps: 'Psalms',
-  Prov: 'Proverbs',
-  Eccl: 'Ecclesiastes',
-  Song: 'Song of Songs',
-  Wis: 'Wisdom of Solomon',
-  Sir: 'Sirach',
-  Isa: 'Isaiah',
-  Jer: 'Jeremiah',
-  Lam: 'Lamentations',
-  Bar: 'Baruch',
-  Ezek: 'Ezekiel',
-  Dan: 'Daniel',
-  Hos: 'Hosea',
-  Obad: 'Obadiah',
-  Mic: 'Micah',
-  Nah: 'Nahum',
-  Hab: 'Habakkuk',
-  Zeph: 'Zephaniah',
-  Hag: 'Haggai',
-  Zech: 'Zechariah',
-  Mal: 'Malachi',
-  Matt: 'Matthew',
-  Rom: 'Romans',
-  Cor: 'Corinthians',
-  Gal: 'Galatians',
-  Eph: 'Ephesians',
-  Phil: 'Philippians',
-  Col: 'Colossians',
-  Thess: 'Thessalonians',
-  Tim: 'Timothy',
-  Phlm: 'Philemon',
-  Heb: 'Hebrews',
-  Jas: 'James',
-  Pet: 'Peter',
-  Rev: 'Revelation',
-}
-const arabic: Record<string, string> = {
-  Genesis: 'التكوين',
-  Exodus: 'الخروج',
-  Psalms: 'المزامير',
-  Isaiah: 'إشعياء',
-  Matthew: 'متى',
-  Mark: 'مرقس',
-  Luke: 'لوقا',
-  John: 'يوحنا',
-  Acts: 'أعمال',
-  Romans: 'رومية',
-  Corinthians: 'كورنثوس',
-  Revelation: 'رؤيا',
-}
-const bookNames = [
-  ...new Set([
-    ...Object.values(books),
-    ...Object.keys(arabic),
-    'Ezra',
-    'Ruth',
-    'Job',
-    'Jonah',
-    'Joel',
-    'Amos',
-    'Jude',
-    'Titus',
-    'Psalm',
+// Match the English metadata even for a question about an Arabic edition.
+// Two commentary labels differ from the display titles of the WEB.
+const books = new Map(
+  scriptureBooks.map(({ code, aliases: [name, arabic] }) => [
+    code,
+    { title: code === 'Song' ? 'Song of Songs' : code === 'Wis' ? 'Wisdom of Solomon' : name, arabic },
   ]),
-]
-const bookName = new RegExp('\\b([123]\\s*)?(' + bookNames.join('|') + ')\\b', 'i')
+)
+const bookNames = [...new Set([...Array.from(books.values(), ({ title }) => title), 'Psalm'])]
+const bookName = new RegExp(
+  '\\b(' +
+    bookNames
+      .sort((a, b) => b.length - a.length)
+      .map((name) => name.replace(/[()]/g, '\\$&').replace(/^(\d) /, '$1\\s*'))
+      .join('|') +
+    ')\\b',
+  'i',
+)
 const normalizeBook = (name: string) =>
   normalize(name)
     .replace(/^([123])\s*/, '$1 ')
@@ -114,32 +31,24 @@ const normalizeBook = (name: string) =>
     .replace(/^wisdom$/, 'wisdom of solomon')
     .replace(/^zachariah$/, 'zechariah')
 
-function bookTitle(code: string) {
-  const base = code.replace(/^\d/, '')
-  return (base === code ? '' : code[0] + ' ') + (books[base] ?? base)
-}
-
 export function comparisonQueries(question: string): Comparison[] {
-  const q = normalize(question).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
-  const explicit = writers
-    .filter((w) => w.names.test(q))
-    .sort((a, b) => q.search(a.names) - q.search(b.names))
+  const q = normalize(question)
+  const explicit = namedWriters(q)
   const compare = /\b(?:compare|contrast|comparison|comparing|differences?)\b|قارن|مقارن|الفرق/u.test(q)
   const commentary =
     /\b(?:commentar(?:y|ies)|commentators?|interpretations?|exegesis)\b|تفاسير|تفسير|مفسرين/u.test(q)
   const modern = /\bmodern\b|المعاصرين/u.test(q)
   if (
     !explicit.length &&
-    ((!compare && !broadCommentary(q)) || !commentary || (asksForFathers(q) && !modern))
+    ((!modern && !compare && !broadCommentary(q)) || !commentary || (asksForFathers(q) && !modern))
   )
     return []
   if (asksForFathers(q) && /\b(?:only|exclusively)\b|فقط/u.test(q)) return []
 
   const verse = parseVerse(q)
   const [code, chapter, number] = verse?.key.split('.') ?? []
-  const title = code ? bookTitle(code) : ''
+  const { title = '', arabic: arabicBook } = books.get(code) ?? {}
   const ref = title ? title + ' ' + chapter + ':' + number : ''
-  const arabicBook = arabic[title.replace(/^\d /, '')]
   // Do not repeat a reference as loose BM25 terms. Keep surrounding subject
   // words, such as "sin leading to death", for relevant passage ranking.
   const context = q.replace(/تادرس يعقوب/g, 'تادرس')
@@ -157,13 +66,10 @@ export function comparisonQueries(question: string): Comparison[] {
     .join(' ')
   // Titles in the multilingual index are English even for Arabic editions.
   return (explicit.length ? explicit : writers).map(({ label, collection }) => {
-    const translated =
-      arabicBook && (label !== 'Malaty' || /\p{Script=Arabic}/u.test(q))
-        ? title.replace(/[^\d ].*$/, arabicBook)
-        : ''
+    const translated = arabicBook && (label !== 'Malaty' || /\p{Script=Arabic}/u.test(q)) ? arabicBook : ''
     const keywords = [ref, translated, topic].filter(Boolean).join(' ')
     const query = [keywords.slice(0, 150), collection].filter(Boolean).join(' ')
-    return { label, collection, query }
+    return { label, collection, query, verse: verse?.key }
   })
 }
 

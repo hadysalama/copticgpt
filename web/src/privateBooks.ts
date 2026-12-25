@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { BookAction, BookAnswer } from './privateBooks.worker.ts'
 import type { LibraryInfo, Match } from './libraryIndex.ts'
 import type { Turn } from './library.ts'
-import { offlineFathers } from './offlineFathers.ts'
+import { offlineCommentaries } from './offlineFathers.ts'
 import { bibleLanguage, findReference } from './offlineStudy.ts'
 import { semanticReady, encodeQuestion, releaseSemantic } from './semantic.ts'
 
@@ -120,8 +120,8 @@ export async function clearBooks() {
 type BookResult = { matches: Match[]; byMeaning: boolean; notice?: string }
 function pageNote(ar: boolean) {
   return ar
-    ? 'هذه صفحات من مكتبتك أشار إليها فهرس الآباء. قد تكون بعض الإحالات في الحواشي.'
-    : 'These pages in your library are listed in the Church Fathers index. Some references may be in footnotes.'
+    ? 'هذه صفحات من مكتبتك تشير إلى الآية. قد تكون بعض الإحالات في الحواشي.'
+    : 'These pages in your library refer to the passage. Some references may be in footnotes.'
 }
 export async function searchBooks(query: string, signal: AbortSignal, byMeaning = true): Promise<BookResult> {
   const info = snapshot.info ?? (await action({ op: 'info' }, signal)).info
@@ -132,7 +132,14 @@ export async function searchBooks(query: string, signal: AbortSignal, byMeaning 
   // verified bibliography, without running an embedding model for a citation.
   if (/[0-9٠-٩۰-۹]\s*[:.：]\s*[0-9٠-٩۰-۹]/u.test(query)) {
     const found = await findReference(query, bibleLanguage(query)).catch(() => undefined)
-    const refs = await offlineFathers(found?.ref ?? query).catch(() => [])
+    const { fathers, modern } = await offlineCommentaries(query, found?.ref ?? query).catch(() => ({
+      fathers: [],
+      modern: [],
+    }))
+    const refs = [
+      ...fathers.slice(0, 25 - modern.length),
+      ...modern.map(({ source, url, verse }) => ({ source, url, verse })),
+    ]
     signal.throwIfAborted()
     if (refs.length) {
       const { matches = [] } = await action({ op: 'pages', id: info.id, refs: refs.slice(0, 25) }, signal)
@@ -157,7 +164,13 @@ export function bookTurn(query: string, matches: Match[], byMeaning: boolean): T
   const references = !!matches[0]?.verse
   return {
     kind: 'Offline',
-    model: references ? 'Church Fathers' : byMeaning ? 'Local semantic search' : 'Local book search',
+    model: references
+      ? matches.some((m) => m.source.startsWith('Fr. '))
+        ? 'Commentaries'
+        : 'Church Fathers'
+      : byMeaning
+        ? 'Local semantic search'
+        : 'Local book search',
     question: query,
     answer: matches.length
       ? (references ? pageNote(ar) + '\n\n' : '') +

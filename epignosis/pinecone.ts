@@ -3,6 +3,7 @@ import { normalize, tokens } from './terms.ts'
 import { references, passagesFromPages } from './verses.ts'
 import { dayReadings } from './synaxarium.ts'
 import { matchesCommentary, comparisonPassages, type comparisonQueries } from './compare.ts'
+import { modernNotes } from '../web/src/commentary.ts'
 import titles from './commentaries.json' with { type: 'json' }
 
 export type Passage = { source: string; text: string; url?: string }
@@ -108,6 +109,17 @@ export function library(env: NodeJS.ProcessEnv) {
     async comparison(requests: ReturnType<typeof comparisonQueries>) {
       const hits = await Promise.all(
         requests.map(async (request) => {
+          // Prefer the checked page summary over a fuzzy match elsewhere in the volume.
+          // This is a paraphrase, never a quotation from the primary text.
+          const note = modernNotes.find((n) => n.key === request.verse && n.label === request.label)
+          if (note)
+            return [
+              {
+                source: note.source,
+                url: note.url,
+                text: 'Reviewed summary of the page. Do not quote as source text. ' + note.en,
+              },
+            ]
           const choices = titles.filter((title) => matchesCommentary(request, title))
           if (!choices.length) return []
           return retrieve(request.query, choices).catch(() => [])

@@ -48,6 +48,8 @@ test('chapter, range, verse gaps and Deuterocanon retain the publisher’s numbe
   assert.equal((await lookupBible('Greek Daniel 13:1'))[0].book, 'Daniel (Greek)')
   assert.equal((await lookupBible('Wisdom of Solomon 1:1'))[0].book, 'Wisdom')
   assert.deepEqual(await lookupBible('Wisdom 1:1', 'ar'), [])
+  assert.equal((await lookupBible('طوبيت ٤:٣'))[0].reference, 'Tobit 4:3')
+  assert.equal((await lookupBible('المكابيين الثالث ۱:۱'))[0].reference, '3 Maccabees 1:1')
   for (const ref of [
     'John 5:17-12',
     'Jn 3:16-999',

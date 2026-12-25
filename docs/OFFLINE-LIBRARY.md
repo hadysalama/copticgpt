@@ -17,11 +17,14 @@ The study guides, Bible, calendar and Fathers index come with the [web app](http
 | --- | --- |
 | See the pages cited by the Fathers | Enter **1 John 5:16** or **١ يوحنا ٥:١٦** in My offline books. Expand a source to read the page. |
 | Start from a normal answer | Ask **Can you pull all commentary on 1 John 5:16?** and choose **Search my books for 1 John 5:16**. |
+| Focus on one commentary | Enter **Fr. Tadros on 1 John 5:16** or **تفسير تادرس على رسالة يوحنا الأولى ٥:١٦** in My offline books. |
 | Find passages | In chat enter **Search my books for mercy** or **ابحث في مكتبتي عن الصلاة**. |
 | Explain a passage | With a chat model ready, try **Ask my books about mercy**. The model gets a short extract of the first match. Check the original passage before quoting it. |
 | Read the results later | Open a passage in offline chat. Save the answer if you want a bookmark. The original edition and page appear with each result. |
 
 A direct Scripture lookup checks the local reference index before running a broad search. It can return up to 25 referenced pages. Some references come from footnotes or editorial notes. They do not all express a writer’s interpretation. Other searches return up to eight excerpts from different titles where possible. Keyword search ignores capitalization, diacritics and Arabic numeral forms. The optional multilingual model adds related matches. It does not translate the source text.
+
+For 1 John 5:16, **all commentary** includes 16 patristic references and three modern pages in the December 25 library. The modern readings are from the [St. Mina collections](https://www.stminahamilton.ca/groups/servants/bible-commentary-books/). Check PDF page 54 in both the English volume of Fr. Tadros and the Arabic volume of Fr. Antonios Fekry, and PDF page 30 in the Fr. Dawood Lamei collection. Page 30 is printed as 232. Other verses have different coverage. If you imported the library before this update, import the same file again to add these page shortcuts.
 
 ## Space and privacy
 
@@ -47,4 +50,4 @@ node tests/private-books.cjs --webkit
 
 Use the [Playwright setup](ANDROID.md) for the browser checks. The default tests use synthetic records and exercise failed replacements, cancellation, search, reload, saving to chat and removal. Set `BOOK_PACK` to the original private 950-title snapshot for the full checks. Set `SEMANTIC_FILES` to a local directory with the [pinned assets](../web/src/semanticCore.ts) in their original subdirectories to test the multilingual download and a disconnected search with the E5 file.
 
-The separate edition audit reads only titles and locations. On this snapshot it joined all 82,974 indexed citations, including 16 for 1 John 5:16. This verifies the page mapping. It does not establish the completeness of the patristic corpus or the accuracy of an interpretation.
+The separate edition audit reads only titles and locations. On this snapshot it joined all 82,974 indexed patristic citations, including 16 for 1 John 5:16, and the three reviewed modern pages. This verifies the page mapping. It does not establish the completeness of the patristic corpus or the accuracy of an interpretation.

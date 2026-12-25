@@ -13,7 +13,7 @@ export function normalize(value: string) {
     .replace(/[\u0640\u064B-\u065F\u0670]/g, '')
     .replace(/ی/g, 'ي')
     .replace(/ک/g, 'ك')
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
+    .replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 15))
 }
 export function tokens(value: string) {
   return (normalize(value).match(/[\p{L}\p{N}]+/gu) ?? []).filter(

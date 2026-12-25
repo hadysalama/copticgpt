@@ -91,3 +91,17 @@ test('explicit verse markers outrank nearby or longer numbers without losing the
   const b = { ...hit(fekry, '1 John (Arabic)', 2), text: '١ يوحنا ٥ : ١٦' }
   assert.deepEqual(comparisonPassages(queries, [[a, b]]), [b, a])
 })
+
+test('multilingual commentary lookups keep the right book, author and edition', () => {
+  const [m] = comparisonQueries('كيف شرح تادرس سفر طوبيت ٤:٣؟')
+  assert.equal(m.verse, 'Tob.4.3')
+  assert.match(m.query, /^Tobit 4:3 طوبيا/)
+  assert(matchesCommentary(m, malaty + ' · Tobit (Arabic)'))
+  assert(!matchesCommentary(m, malaty + ' · Job (Arabic)'))
+  const [f] = comparisonQueries('تفسير أنطونيوس فكري لسفر المكابيين الثاني ۲:۳')
+  assert.match(f.query, /^2 Maccabees 2:3 2 مكابيين/)
+  assert(matchesCommentary(f, fekry + ' · 2 Maccabees (Arabic) · St. Mina'))
+  assert(!matchesCommentary(f, fekry + ' · 1 Maccabees (Arabic) · St. Mina'))
+  assert.equal(comparisonQueries('Tadross on Wisdom of Solomon 1:2')[0].verse, 'Wis.1.2')
+  assert.equal(comparisonQueries('Tadrous on 1 John 5:16')[0].collection, malaty)
+})

@@ -6,7 +6,8 @@ import {
   type BibleVerse,
 } from './offlineBible.ts'
 import { calendarAnswer } from './offlineCalendarTools.ts'
-import { offlineFathers, offlineFatherExplanation } from './offlineFathers.ts'
+import { broadCommentary, namedWriters } from './commentary.ts'
+import { offlineCommentaries, offlineFatherExplanation } from './offlineFathers.ts'
 import { confessionSupport, type Turn } from './library.ts'
 
 const arabic = /[\u0621-\u064a]/
@@ -75,33 +76,39 @@ export function scriptureTurn(question: string, verses: BibleVerse[]): Turn {
   }
 }
 export async function fathersTurn(question: string, ref: string): Promise<Turn> {
-  const all = await offlineFathers(ref)
-  const rows = all.slice(0, 25)
+  const { fathers: all, modern } = await offlineCommentaries(question, ref)
+  const rows = all.slice(0, 25 - modern.length)
   const ar = arabic.test(question)
   const summaries = rows.flatMap((r, i) => {
     const description = offlineFatherExplanation(r, ar ? 'ar' : 'en')
     return description ? [description + ' [' + (i + 1) + ']'] : []
   })
+  for (const [i, page] of modern.entries()) {
+    summaries.push(page[ar ? 'ar' : 'en'] + ' [' + (rows.length + i + 1) + ']')
+  }
   const count =
     all.length > rows.length
       ? ar
         ? 'أول ٢٥ إحالة من ' + all.length + '.'
         : 'Showing the first 25 of ' + all.length + ' references. Choose a single verse to narrow the list.'
       : ''
-  const note = rows.length
-    ? ar
-      ? 'تضم هذه القائمة إحالات إلى الآية، وقد لا تكون كل إحالة تفسيرًا مباشرًا لها.'
-      : 'These pages refer to the passage. Some entries may be editorial cross-references. The list may be incomplete.'
-    : ar
-      ? 'لا توجد إحالات لهذه الآية في الفهرس المتاح دون اتصال.'
-      : 'There are no entries for this verse in the offline Fathers index. Try the online library for more sources.'
+  const note =
+    !rows.length && modern.length
+      ? ''
+      : rows.length
+        ? ar
+          ? 'تضم هذه القائمة إحالات إلى الآية، وقد لا تكون كل إحالة تفسيرًا مباشرًا لها.'
+          : 'These pages refer to the passage. Some entries may be editorial cross-references. The list may be incomplete.'
+        : ar
+          ? 'لا توجد إحالات لهذه الآية في الفهرس المتاح دون اتصال.'
+          : 'There are no entries for this verse in the offline Fathers index. Try the online library for more sources.'
   return {
     kind: 'Offline',
     question,
-    model: 'Church Fathers',
+    model: modern.length ? 'Commentaries' : 'Church Fathers',
     answer: [...summaries, note, count].filter(Boolean).join('\n\n'),
-    sources: rows.map((row) => row.source),
-    links: rows.map((row) => row.url ?? null),
+    sources: [...rows, ...modern].map((row) => row.source),
+    links: [...rows, ...modern].map((row) => row.url ?? null),
   }
 }
 export type OfflineReading = { label: string; text: string }
@@ -129,15 +136,16 @@ export async function studyRequest(question: string, hasModel: boolean): Promise
   }
   if (!match) return {}
   const { ref, verses } = match
-  if (wantsFathers.test(question)) {
+  if (wantsFathers.test(question) || broadCommentary(question) || namedWriters(question).length) {
     const found = await fathersTurn(question, ref)
     if (found.sources.length) {
       const bible = scriptureTurn(question, verses.slice(0, 5))
       found.answer = bible.answer + '\n\n' + found.answer
       found.sources.push(...bible.sources)
       found.links?.push(null)
+      return { turn: found }
     }
-    return { turn: found }
+    if (!namedWriters(question).length) return { turn: found }
   }
   const turn = scriptureTurn(question, verses)
   if (

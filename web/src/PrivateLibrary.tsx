@@ -12,7 +12,7 @@ import { SemanticSettings } from './SemanticSettings.tsx'
 import { semanticStatus, watchSemantic } from './semantic.ts'
 import { modelSize } from './offlineCatalog.ts'
 import { bibleLanguage, findReference } from './offlineStudy.ts'
-import { offlineFathers } from './offlineFathers.ts'
+import { offlineCommentaries } from './offlineFathers.ts'
 import type { Turn } from './library.ts'
 import './privateLibrary.css'
 
@@ -20,25 +20,26 @@ type LibraryProps = { onRead: (turn: Turn) => void; busy: boolean; initialQuery?
 
 export function RelatedBookPages({ question, open }: { question: string; open: (ref: string) => void }) {
   const { info } = usePrivateBooks()
-  const [ref, setRef] = useState('')
+  const [reference, setReference] = useState<{ ref: string; query: string }>()
   useEffect(() => {
     let current = true
-    setRef('')
+    setReference(undefined)
     if (info)
       void (async () => {
         const found = await findReference(question, bibleLanguage(question))
         if (!found || !current) return
-        const pages = await offlineFathers(found.ref)
-        if (current && pages.length) setRef(found.ref)
+        const { fathers, modern } = await offlineCommentaries(question, found.ref)
+        if (current && (fathers.length || modern.length))
+          setReference({ ref: found.ref, query: modern.length ? question : found.ref })
       })().catch(() => {})
     return () => {
       current = false
     }
   }, [info?.id, question])
-  if (!ref || !info) return null
+  if (!reference || !info) return null
   return (
-    <button type="button" className="row" onClick={() => open(ref)}>
-      <BookOpen /> Search my books for {ref} <ChevronRight />
+    <button type="button" className="row" onClick={() => open(reference.query)}>
+      <BookOpen /> Search my books for {reference.ref} <ChevronRight />
     </button>
   )
 }

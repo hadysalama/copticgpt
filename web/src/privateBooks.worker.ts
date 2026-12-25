@@ -1,6 +1,7 @@
 // One worker per action. Only selected local files and IndexedDB enter here.
 // Store each import under a new id and swap the pointer after full verification.
 import { deflateSync, inflateSync } from 'fflate'
+import { modernNotes } from './commentary.ts'
 import { fatherEdition } from './fatherEditions.ts'
 import {
   type LibraryInfo,
@@ -114,6 +115,7 @@ async function stage(db: IDBDatabase, file: File, id: string): Promise<LibraryIn
     }
     await flush()
   }
+  const reviewedTitles = new Set(modernNotes.map((note) => note.source.replace(/ · p\. \d+$/, '')))
   const encoder = new TextEncoder()
   let index = new LocalIndex()
   let block: LibraryRow[] = []
@@ -128,7 +130,7 @@ async function stage(db: IDBDatabase, file: File, id: string): Promise<LibraryIn
     if (records >= manifest.records) throw new PackError(problem)
     const doc = readRow(line)
     titles.add(doc.title)
-    if (/ · (?:ANF [1-9]|NPNF II?\.\d+)$/.test(doc.title)) {
+    if (reviewedTitles.has(doc.title) || / · (?:ANF [1-9]|NPNF II?\.\d+)$/.test(doc.title)) {
       const title = fatherEdition(doc.title)
       const list = editions.get(title) ?? []
       for (const location of new Set(doc.locations)) {

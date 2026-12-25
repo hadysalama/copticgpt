@@ -45,7 +45,6 @@ test('embedded Scripture references preserve the numbered epistle even after a p
 })
 test('patristic lookup gives reviewed notes and links, including for the shorter Fathers prompt', async () => {
   for (const question of [
-    'Can you pull all commentary on 1 John 5:16?',
     'Can you pull ECF commentary on 1 John 5:16?',
     'Fathers on 1 John 5:16',
     'تفسير الآباء ١ يوحنا ٥:١٦',
@@ -88,4 +87,27 @@ test('all expanded guides resolve to their own answers and handle natural topic 
   ])
     assert.equal(findGuides(q)[0]?.id, id)
   assert.deepEqual(findGuides('Which of Matthew, Mark and Luke comes first in Bible order?'), [])
+})
+
+test('a broad offline request includes three reviewed modern pages without misattributing the parish edition', async () => {
+  for (const question of [
+    'Can you pull all commentary on 1 John 5:16?',
+    'جميع التفاسير على رسالة يوحنا الأولى ٥:١٦',
+  ]) {
+    const { turn } = await studyRequest(question, false)
+    assert.equal(turn?.model, 'Commentaries')
+    assert.equal(turn.sources.length, 20)
+    assert.equal(turn.sources.length, turn.links?.length)
+    assert.equal((turn.answer.match(/\[\d+\]/g) ?? []).length, 8)
+    assert.match(turn.sources[16], /Tadros .*p\. 54$/)
+    assert.match(turn.sources[17], /Fekry .*p\. 54$/)
+    assert.match(turn.sources[18], /Lamei .*p\. 30$/)
+    assert.match(turn.answer, /collection|مجموعة/)
+  }
+  const modern = (await studyRequest('Tadross on 1 Jn 5:16', true)).turn!
+  assert.equal(modern.sources.length, 2)
+  assert.match(modern.sources[0], /Tadros/)
+  assert.doesNotMatch(modern.answer, /Augustine/)
+  const unrelated = (await studyRequest('All commentary on John 5:16', false)).turn!
+  assert(!unrelated.sources.some((s) => s.includes('Tadros')))
 })

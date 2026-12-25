@@ -371,9 +371,13 @@ export function createApp(env: NodeJS.ProcessEnv) {
               : issue === 'timeout'
                 ? 'The answer took too long.'
                 : 'I couldn’t verify an AI answer.'
-        const guide = reading(question, passages, state?.direct ?? false)
+        const guide = reading(question, passages, state?.direct ?? false, replyLanguage)
         if (guide) {
-          finish({ ...guide, tools, answer: guide.answer + '\n\n' + note + ' This is a saved guide.' })
+          const saved = /\p{Script=Arabic}/u.test(guide.answer)
+            ? (issue === 'provider_quota' ? 'نَفِدَت طلبات الذكاء الاصطناعي المجانية لهذا اليوم. ' : '') +
+              'هذه قراءة محفوظة مسبقًا.'
+            : note + ' This is a saved guide.'
+          finish({ ...guide, tools, answer: guide.answer + '\n\n' + saved })
           return
         }
         const sources = [...new Set(passages.map((p) => p.source))]

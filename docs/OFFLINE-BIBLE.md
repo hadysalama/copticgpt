@@ -1,11 +1,11 @@
 # Offline Bible reader
 
-The PWA includes two independent public domain editions. The combined download is 2,991,295 bytes (2.85 MiB) before HTTP overhead. Each edition opens on demand from its own compressed file. No model, account or remote Bible API is required.
+The PWA includes two independent public domain editions. The combined download is 2,991,820 bytes (2.85 MiB) before HTTP overhead. Each edition opens on demand from its own compressed file. No model, account or remote Bible API is required.
 
 | Edition                                                    | Book entries | Chapters | Nonempty verses |     Bytes |
 | ---------------------------------------------------------- | -----------: | -------: | --------------: | --------: |
-| [World English Bible Classic](https://ebible.org/eng-web/) |           81 |    1,402 |          38,029 | 1,509,406 |
-| [Arabic Van Dyck](https://ebible.org/arb-vd/)              |           66 |    1,189 |          31,104 | 1,481,889 |
+| [World English Bible Classic](https://ebible.org/eng-web/) |           81 |    1,402 |          38,029 | 1,509,782 |
+| [Arabic Van Dyck](https://ebible.org/arb-vd/)              |           66 |    1,189 |          31,104 | 1,482,038 |
 
 ## Editions and redistribution
 

@@ -59,6 +59,30 @@ test('Both mobile formats preserve Arabic and English, page labels and vector or
     }
   }
 })
+test('older iOS can stream a private library and rejects damaged or oversized gzip trailers', async () => {
+  const native = globalThis.DecompressionStream
+  Reflect.deleteProperty(globalThis, 'DecompressionStream')
+  const decode = async (file: Blob) => {
+    const result = []
+    for await (const line of linesInArchive(file, new AbortController().signal)) result.push(line)
+    return result
+  }
+  try {
+    const bytes = gzipSync(raw.repeat(2000), { level: 0 })
+    assert.ok(bytes.length > 512 * 1024)
+    assert.deepEqual(await decode(new Blob([bytes])), raw.repeat(2000).split('\n'))
+    const corrupt = Uint8Array.from(bytes)
+    corrupt[corrupt.length - 8] ^= 1
+    await assert.rejects(decode(new Blob([corrupt])))
+    await assert.rejects(decode(new Blob([bytes.slice(0, -2)])))
+    await assert.rejects(decode(new Blob([compressed, compressed])))
+    const huge = Uint8Array.from(compressed)
+    huge.fill(255, huge.length - 4)
+    await assert.rejects(decode(new Blob([huge])))
+  } finally {
+    globalThis.DecompressionStream = native
+  }
+})
 test('Reject malformed, modified and canceled private files before activating a library', async () => {
   const changed = Buffer.from(contents)
   changed[10] ^= 1

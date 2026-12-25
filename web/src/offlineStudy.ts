@@ -41,7 +41,7 @@ export async function findReference(
   if (!/\d/.test(normalized)) return
   const direct = await lookupBible(normalized, language)
   if (direct.length) return { ref: normalized, verses: direct }
-  const match = /(?<!\d)(\d{1,3}\s*[:：.]\s*\d{1,3}(?:\s*[-–—−]\s*\d{1,3})?)(?!\d)/u.exec(normalized)
+  const match = /(?:^|\D)(\d{1,3}\s*[:：.]\s*\d{1,3}(?:\s*[-–—−]\s*\d{1,3})?)(?!\d)/u.exec(normalized)
   const chapter =
     /^(?:(?:can you |please )?(?:read|show(?: me)?|open|اقرأ|اعرض)|(?:church )?fathers on|explain|compare)\s+(.+?\s\d{1,3})$/iu.exec(
       normalized,
@@ -51,7 +51,9 @@ export async function findReference(
     if (verses.length) return { ref: chapter[1], verses }
   }
   if (!match) return
-  const prefix = normalized.slice(0, match.index).replace(/^[\s"'“(]+|[\s"'“(]+$/gu, '')
+  const prefix = normalized
+    .slice(0, match.index + match[0].length - match[1].length)
+    .replace(/^[\s"'“(]+|[\s"'“(]+$/gu, '')
   const parts = prefix.split(/\s+/).slice(-7)
   for (let i = 0; i < parts.length; i++) {
     const ref = parts.slice(i).join(' ') + ' ' + match[1]

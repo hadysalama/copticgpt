@@ -192,6 +192,7 @@ export function findGuides(question: string) {
 }
 
 export type Turn = {
+  replyLanguage?: string
   requestId?: string
   debug?: {
     elapsed: number

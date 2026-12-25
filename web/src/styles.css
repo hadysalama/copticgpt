@@ -940,6 +940,13 @@ article h3 small {
   color: var(--faded);
   font-size: 0.76rem;
   text-align: center;
+  min-height: 24px;
+}
+.modelReferences > a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 8px;
 }
 .error,
 .danger {
@@ -1242,7 +1249,10 @@ dialog::backdrop,
     top: 454px;
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
+  .app {
+    --edge: max(env(safe-area-inset-left), env(safe-area-inset-right));
+  }
   .desktop {
     display: none;
   }
@@ -1255,7 +1265,8 @@ dialog::backdrop,
     top: 0;
     left: 0;
     height: 100%;
-    width: min(304px, 88vw);
+    width: min(calc(304px + env(safe-area-inset-left)), 88vw);
+    padding-left: calc(19px + env(safe-area-inset-left));
     display: none;
   }
   .expanded aside,
@@ -1268,7 +1279,7 @@ dialog::backdrop,
     z-index: 2;
   }
   .top {
-    padding-inline: 14px;
+    padding-inline: calc(14px + var(--edge));
   }
   .top .brand {
     font-size: 1.35rem;
@@ -1286,7 +1297,7 @@ dialog::backdrop,
   .welcome,
   .dock,
   .thread {
-    width: min(725px, calc(100% - 34px));
+    width: min(725px, calc(100% - 34px - 2 * var(--edge)));
   }
   .welcome {
     padding-top: max(2vh, 10px);
@@ -1301,7 +1312,7 @@ dialog::backdrop,
 @media (max-width: 700px) {
   .top {
     height: calc(61px + env(safe-area-inset-top));
-    padding-inline: 12px;
+    padding-inline: calc(12px + var(--edge));
   }
   .theme {
     border: 0;
@@ -1504,6 +1515,63 @@ dialog::backdrop,
   background: var(--white);
   color: var(--ink);
   font: inherit;
+}
+@media (max-width: 460px) {
+  label.row:has(> select) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .row select {
+    max-width: 100%;
+    width: 100%;
+    min-height: 44px;
+    font-size: max(16px, 1rem);
+  }
+}
+/* Leave space for the conversation and Send when a keyboard shortens the viewport. */
+@media (max-height: 500px) and (pointer: coarse), (max-height: 500px) and (max-width: 900px) {
+  .top {
+    height: calc(44px + env(safe-area-inset-top));
+  }
+  .thread {
+    padding-block: 10px;
+  }
+  .dock {
+    padding-bottom: calc(3px + env(safe-area-inset-bottom));
+    max-height: 65dvh;
+    overflow-y: auto;
+    padding-inline: 4px;
+  }
+  .dock .composer {
+    margin-block: 4px;
+    padding: 6px 10px;
+    border-radius: 16px;
+  }
+  .dock textarea {
+    /* Keep two complete lines at normal text size, then scroll longer drafts. */
+    font-size: max(16px, 1rem);
+    min-height: 40px;
+    max-height: min(calc(3em + 4px), 70px);
+  }
+  .dock .tools {
+    margin-top: 2px;
+  }
+}
+@media (min-width: 620px) and (max-height: 310px) {
+  .dock .composer {
+    display: grid;
+    grid-template-columns: minmax(110px, 1fr) minmax(0, max-content);
+    gap: 8px;
+    align-items: center;
+  }
+  .dock .tools {
+    margin-top: 0;
+  }
+  .dock .row,
+  .dock .composer > p {
+    grid-column: 1 / -1;
+  }
 }
 [dir='auto'] {
   text-align: start;

@@ -145,6 +145,8 @@ function installBridge({ platform, size }) {
           sessionStorage.setItem('qa.installed', '1')
           return installation()
         case 'CopticLiteRT.generate':
+          // These turns run with history disabled. Never record a prompt.
+          if (options.prompt.includes('Earlier answer:')) fail()
           if (
             !installation().installed ||
             !options.system?.trim() ||
@@ -183,6 +185,7 @@ async function test(platform, origin) {
   try {
     const ctx = await browser.newContext({
       ...devices[ios ? 'iPhone 15 Pro Max' : 'Pixel 7'],
+      viewport: ios ? { width: 430, height: 932 } : { width: 360, height: 740 },
       locale: 'en-US',
       serviceWorkers: 'block',
     })
@@ -311,6 +314,13 @@ async function test(platform, origin) {
     await button('CopticGPT Offline').waitFor()
     assert(statuses > 0, 'Build with VITE_API_ORIGIN configured')
     assert(await page.evaluate(() => window.qaBridge.calls.includes('CopticLiteRT.status')))
+    await button('Offline guide & tools').click()
+    await dialog.getByRole('button', { name: /Google AI Edge Gallery/ }).click()
+    await dialog.locator('summary').filter({ hasText: 'Get a LiteRT model' }).click()
+    const links = dialog.locator('.modelReferences[open] > a')
+    assert((await links.count()) >= 3)
+    assert(await links.evaluateAll((rows) => rows.every((row) => row.offsetHeight >= 44)))
+    await close()
     await button('Choose .litertlm from Files').click()
     await settings()
     const remove = button('Remove Gemma 4 E2B · LiteRT', dialog)
@@ -326,6 +336,11 @@ async function test(platform, origin) {
     await button('CopticGPT Offline').waitFor()
     await settings()
     await remove.waitFor()
+    // A reply preference for online generation must not change the voice
+    // used for an English offline answer.
+    const language = dialog.getByLabel('AI reply language')
+    assert(await language.evaluate((el) => el.clientWidth > 220))
+    await language.selectOption('es')
     await close()
     const send = async (text) => {
       await page.getByLabel('Ask a question').fill(text)
@@ -379,6 +394,9 @@ async function test(platform, origin) {
       xml.includes('Local answer confirmed.') &&
         !/suppressed-marker|late-reply-marker|private-test-gemma/.test(xml),
     )
+    await send('mock-request another question')
+    await page.locator('article .prose').nth(1).waitFor()
+    await assertClean()
     await settings()
     await remove.click()
     await dialog.getByText('Offline model removed.').waitFor()
@@ -405,6 +423,27 @@ async function test(platform, origin) {
     assert.match(await sources.last().textContent(), /World English Bible/)
     await assertClean()
     console.log(platform, 'packaged Bible editions and 16 patristic references passed')
+    // Reload in simulated airplane mode, keeping the packaged assets on loopback.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }))
+    await page.reload()
+    await button('CopticGPT Offline').waitFor()
+    assert.equal(await button('Reconnect').count(), 0)
+    await send('John 1:1')
+    await page.locator('article .prose').first().waitFor()
+    const width = ios ? 932 : 740
+    await page.setViewportSize({ width, height: ios ? 430 : 360 })
+    const menu = button('Open menu')
+    await menu.click()
+    assert(await page.locator('main').evaluate((el) => el.inert))
+    assert(await button('Close sidebar').evaluate((el) => el === document.activeElement))
+    await page.keyboard.press('Escape')
+    assert(await menu.evaluate((el) => el === document.activeElement))
+    await page.getByLabel('Ask a question').fill('A longer draft.\n'.repeat(8))
+    await page.setViewportSize({ width, height: ios ? 262 : 210 })
+    assert(await button('Send question').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight))
+    assert(await page.locator('.scroll').evaluate((el) => el.clientHeight > 40))
+    await assertClean()
+    console.log(platform, 'landscape navigation focus and reduced-height composer passed')
   } finally {
     await browser.close()
   }

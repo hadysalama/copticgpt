@@ -20,6 +20,13 @@ test('share links carry one multilingual answer and safe citations without priva
   assert(!text.includes('private') && !text.includes('javascript:'))
   const link = await shareFragment(turn)
   const decoded = await readShared(link)
+  const native = globalThis.DecompressionStream
+  Reflect.deleteProperty(globalThis, 'DecompressionStream')
+  try {
+    assert.deepEqual(await readShared(link), decoded)
+  } finally {
+    globalThis.DecompressionStream = native
+  }
   assert.deepEqual(decoded, {
     question: turn.question,
     answer: turn.answer,

@@ -1,4 +1,5 @@
 import { guides, sourceLink, type Turn } from './library.ts'
+import { gzipReader } from './gzip.ts'
 
 // A link contains one selected answer. The fragment is decoded by the reader's
 // browser. No storage endpoint, identity, history, diagnostics or model state.
@@ -40,9 +41,8 @@ export async function readShared(fragment: string): Promise<Turn> {
   const bytes = Uint8Array.from(atob(match[2].replaceAll('-', '+').replaceAll('_', '/')), (c) =>
     c.charCodeAt(0),
   )
-  let stream = new Blob([bytes]).stream()
-  if (match[1] === 'z') stream = stream.pipeThrough(new DecompressionStream('gzip'))
-  const reader = stream.getReader()
+  const blob = new Blob([bytes])
+  const reader = match[1] === 'z' ? await gzipReader(blob, limit) : blob.stream().getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
   let data = '',
     size = 0
@@ -55,7 +55,7 @@ export async function readShared(fragment: string): Promise<Turn> {
       data += decoder.decode(value, { stream: true })
     }
   } finally {
-    await reader.cancel()
+    await reader.cancel().catch(() => {})
   }
   const [question, answer, kind, sources, links] = JSON.parse(data + decoder.decode())
   if (

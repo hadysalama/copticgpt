@@ -143,6 +143,9 @@ export default function App() {
   const [dark, setDark] = useStored('dark', false)
   const [large, setLarge] = useStored('large', false)
   const [mobile, setMobile] = useState(false)
+  const openMenu = useRef<HTMLButtonElement>(null)
+  const closeMenu = useRef<HTMLButtonElement>(null)
+  const restoreMenuFocus = useRef(false)
   const [collapsed, collapse] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
   const [bookRef, setBookRef] = useState('')
@@ -213,7 +216,10 @@ export default function App() {
   const chat = chats.find((c) => c.id === current)
   const turns = chat?.turns ?? []
   const home = !turns.length && !busy
-  useEffect(() => setIncludeHistory(false), [provider?.id])
+  useEffect(() => {
+    setIncludeHistory(false)
+    setWeb(false)
+  }, [provider?.id])
   const reflection = reflections[date.getDay()]
   const { civil, coptic } = calendar(date)
   // A slow status response should not turn an early keystroke into a choice
@@ -223,7 +229,7 @@ export default function App() {
   const local = mode === 'offline'
   const waiting = !local && connection === 'connecting'
   const onlineUnavailable = !local && (!model || connection !== 'ready')
-  const web = !local && includeWeb
+  const web = !local && includeWeb && (!!provider || !restricted)
   const setupNeeded = local && offline.state !== 'ready' && !busy
   const destination =
     (provider ? 'custom/' + provider.id : model) + '/' + status.index + (web ? '/agent-web' : '/agent')
@@ -326,6 +332,21 @@ export default function App() {
       releaseAudio()
     }
   }, [])
+  useLayoutEffect(() => {
+    if (!mobile) {
+      if (restoreMenuFocus.current) openMenu.current?.focus({ preventScroll: true })
+      restoreMenuFocus.current = false
+      return
+    }
+    restoreMenuFocus.current = true
+    closeMenu.current?.focus()
+    // Resizing out of the drawer layout must also release the main page.
+    const resized = () => {
+      if (!openMenu.current?.getClientRects().length) setMobile(false)
+    }
+    window.addEventListener('resize', resized)
+    return () => window.removeEventListener('resize', resized)
+  }, [mobile])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -448,7 +469,7 @@ export default function App() {
       setError('Reconnect to check the paid model or switch back to a free model in Settings.')
       return
     }
-    const permission = destination + (!provider && restricted && !web ? '/zdr' : '/allow-retention')
+    const permission = destination + (!provider && restricted ? '/zdr' : '/allow-retention')
     const started = performance.now()
     resetDraft(true)
     if (!onDevice) qa('submit', mode)
@@ -503,7 +524,7 @@ export default function App() {
           }
           return
         }
-        const previous = turns.filter((t) => t.kind === 'Offline')
+        const previous = includeHistory ? turns.filter((t) => t.kind === 'Offline') : []
         releaseSemantic()
         const result = await runOffline(question, previous, controller.signal, study.reading)
         if (!controller.signal.aborted) add({ ...result, kind: 'Offline' })
@@ -572,7 +593,12 @@ export default function App() {
         mode,
         started,
       )
-      add({ ...reply, workflow: mode, requestId: reply.requestId ?? partial.requestId })
+      add({
+        ...reply,
+        workflow: mode,
+        replyLanguage: reply.kind === 'AI' ? replyLanguage : undefined,
+        requestId: reply.requestId ?? partial.requestId,
+      })
     } catch (e) {
       if (abort.current === controller) {
         qa(
@@ -1153,7 +1179,7 @@ export default function App() {
           </button>
         )}
       </div>
-      {connection === 'unavailable' && !busy && (
+      {connection === 'unavailable' && navigator.onLine && !busy && (
         <button type="button" className="row" onClick={reconnect}>
           <RefreshCw /> Reconnect
         </button>
@@ -1181,14 +1207,31 @@ export default function App() {
   const detail = guides.find((g) => g.id === reflection[2])!
   return (
     <div className={'app' + (collapsed ? ' collapsed' : '') + (mobile ? ' expanded' : '')}>
-      {mobile && <button aria-label="Close navigation" className="shade" onClick={() => setMobile(false)} />}
-      <aside>
+      {mobile && (
+        <button
+          tabIndex={-1}
+          aria-label="Close navigation"
+          className="shade"
+          onClick={() => setMobile(false)}
+        />
+      )}
+      <aside
+        id="navigation"
+        role={mobile ? 'dialog' : undefined}
+        aria-label="Navigation"
+        aria-modal={mobile || undefined}
+      >
         <header>
           {brand}
           <button aria-label="Collapse sidebar" className="icon desktop" onClick={() => collapse(true)}>
             <PanelLeft />
           </button>
-          <button aria-label="Close sidebar" className="icon phone" onClick={() => setMobile(false)}>
+          <button
+            ref={closeMenu}
+            aria-label="Close sidebar"
+            className="icon phone"
+            onClick={() => setMobile(false)}
+          >
             <X />
           </button>
         </header>
@@ -1251,14 +1294,21 @@ export default function App() {
           </button>
         </nav>
       </aside>
-      <main>
+      <main inert={mobile}>
         <header className="top">
           {collapsed && (
             <button aria-label="Expand sidebar" className="icon desktop" onClick={() => collapse(false)}>
               <PanelLeft />
             </button>
           )}
-          <button className="icon phone" aria-label="Open menu" onClick={() => setMobile(true)}>
+          <button
+            ref={openMenu}
+            className="icon phone"
+            aria-label="Open menu"
+            aria-controls="navigation"
+            aria-expanded={mobile}
+            onClick={() => setMobile(true)}
+          >
             <Menu />
           </button>
           <div className="phone">{brand}</div>
@@ -1403,7 +1453,7 @@ export default function App() {
                       >
                         <Share2 />
                       </button>
-                      <ReadAloud text={t.answer} language={replyLanguage} onSetup={() => open('Voice')} />
+                      <ReadAloud text={t.answer} language={t.replyLanguage} onSetup={() => open('Voice')} />
                       {(t.kind === 'AI' || (t.kind === 'Search' && t.requestId)) && (
                         <button
                           aria-label="Report answer"

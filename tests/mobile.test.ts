@@ -4,6 +4,15 @@ import { saveMobileFile, openedLibrary } from '../web/src/mobileFiles.ts'
 import { describeNativeModel, generateLocal } from '../web/src/mobileModel.ts'
 import { deviceReader } from '../web/src/mobileSpeech.ts'
 import { supportsSIMD } from '../web/src/modelAssets.ts'
+import { readFile, readdir } from 'node:fs/promises'
+
+test('shipped UI modules avoid regular expression lookbehind on iOS 15.4 through 16.3', async () => {
+  const dir = new URL('../web/src/', import.meta.url)
+  for (const file of await readdir(dir, { recursive: true })) {
+    if (/\.tsx?$/.test(file))
+      assert.doesNotMatch(await readFile(new URL(file, dir), 'utf8'), /\(\?<[=!]/, file)
+  }
+})
 
 test('a paused Arabic reading retries only its own phrase and ignores late callbacks', async () => {
   const calls: string[] = []

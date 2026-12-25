@@ -2,6 +2,7 @@
 // of the desktop vectors. Neither Pinecone nor a Chroma server is needed.
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
+import { gzipReader } from './gzip.ts'
 
 export type LibraryInfo = {
   id: string
@@ -57,9 +58,7 @@ export async function openArchive(file: Blob, signal: AbortSignal, onProgress: (
 // Backpressure limits memory on phones. Only the decompressor's current chunk
 // and one line of UTF-8 text are retained, even for a full library.
 export async function* linesInArchive(gzip: Blob, signal: AbortSignal) {
-  if (typeof DecompressionStream !== 'function')
-    throw new PackError('Update this browser to import a compressed library.')
-  const reader = gzip.stream().pipeThrough(new DecompressionStream('gzip')).getReader()
+  const reader = await gzipReader(gzip, 1.5 * 1024 ** 3, signal)
   const decode = new TextDecoder('utf-8', { fatal: true })
   let carry = '',
     total = 0

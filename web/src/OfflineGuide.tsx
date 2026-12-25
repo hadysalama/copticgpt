@@ -59,9 +59,28 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
   return (
     <section className="offlineGuide" aria-label="Offline setup">
       <h3>Choosing an offline model</h3>
+      <p>The Bible, Church Father references, calendar and study guides work without a model.</p>
+      {hasNativeEngine && (
+        <>
+          <button type="button" className="offlinePick" onClick={() => chooseModel('device-litert')}>
+            <span>
+              <strong>Google AI Edge Gallery · LiteRT</strong>
+              <span className="offlineReason">
+                Start with Qwen3 0.6B (344 MB). Try Gemma 4 E2B-IT if your phone has more memory.
+              </span>
+            </span>
+            <ChevronRight aria-hidden="true" />
+          </button>
+          <p>
+            Open <strong>Get a LiteRT model</strong> and save one .litertlm file to Files. Tap{' '}
+            <strong>Choose .litertlm from Files</strong> or <strong>Replace LiteRT model</strong>. Leave room
+            for a private copy. The app checks the new model before switching.
+          </p>
+          <h3>Other options for GGUF models</h3>
+        </>
+      )}
       <p>
-        For an AI answer, select a model and tap <strong>Download model</strong> while connected. The Bible,
-        Church Father references, calendar and study guides work without a model.
+        For a GGUF model, select a suggestion below and tap <strong>Download model</strong> while connected.
       </p>
       {recommendation(picks[0])}
       <details>
@@ -74,10 +93,8 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
         </summary>
         {hasNativeEngine ? (
           <p>
-            Save the .litertlm file to Files. In Offline models, choose{' '}
-            <strong>Google AI Edge Gallery</strong>, then <strong>Choose .litertlm from Files</strong>. The
-            app tests the file before switching. If E4B needs more memory than your device can provide, try
-            E2B.
+            For gemma-4-E4B-it.litertlm, use <strong>Google AI Edge Gallery · LiteRT</strong>. If the phone
+            runs out of memory, close other apps or try E2B. You only need one model.
           </p>
         ) : (
           <p>
@@ -86,7 +103,7 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
           </p>
         )}
         <p>
-          Start with Gemma 4 E2B-IT Q3_K_S if your phone has enough memory. Select{' '}
+          For GGUF, try Gemma 4 E2B-IT Q3_K_S if your phone has enough memory. Select{' '}
           <strong>Save to Files</strong>, then <strong>Use from Files</strong> and pick the matching GGUF.
           This saves space by avoiding a second copy. Keep the app open while the file is checked.
         </p>
@@ -147,9 +164,10 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
           The references work offline. Opening an external source needs a connection.
         </p>
         <p>
-          To listen or dictate without a connection, download your voice options under{' '}
-          <strong>Settings</strong> → <strong>Voice</strong>. Check the transcript before sending it. To keep
-          a reading, open it in offline chat and save it or export a document, presentation or spreadsheet.
+          In <strong>Settings</strong> → <strong>Voice</strong>, use an installed offline device voice or
+          download Piper or Kokoro for English. For dictation, download Whisper and check your transcript
+          before sending it. To keep a reading, open it in offline chat and save it or export a document,
+          presentation or spreadsheet.
         </p>
       </details>
       <details>
@@ -171,8 +189,8 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
           </p>
         )}
         <p>
-          To keep a separate copy, save the model to Files. Choose <strong>Use from Files</strong> while
-          online to prepare it for this session. Select it again after reopening.
+          To use a GGUF file for one session, save the model to Files. Choose <strong>Use from Files</strong>{' '}
+          while online to prepare it for this session. Select it again after reopening.
         </p>
         <p>
           Removing an installed model clears the app’s copy. Keep your original file if you need it again.

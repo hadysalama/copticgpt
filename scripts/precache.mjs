@@ -1,0 +1,55 @@
+import {
+  mkdirSync,
+  linkSync,
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  statSync,
+} from 'node:fs'
+import { createHash } from 'node:crypto'
+
+const entries = readdirSync('dist', { recursive: true })
+  .filter(
+    (name) =>
+      !name.startsWith('runtime/') &&
+      name !== 'sw.js' &&
+      !name.endsWith('.map') &&
+      statSync('dist/' + name).isFile(),
+  )
+  .map((name) => '/' + name.replaceAll('\\', '/'))
+  .sort()
+const entry = readFileSync('dist/index.html', 'utf8').match(
+  /<script\b[^>]*\bsrc=["'](\/assets\/[^"']+\.js)["']/i,
+)?.[1]
+if (!entry || !entries.includes(entry)) throw Error('Missing CopticGPT entry bundle')
+const manifest = JSON.parse(readFileSync('dist/manifest.webmanifest', 'utf8'))
+for (const path of ['/apple-touch-icon.png', '/cross.png', ...manifest.icons.map((icon) => icon.src)]) {
+  if (!entries.includes(path)) throw Error('Missing app icon ' + path)
+}
+const worker = readFileSync('scripts/worker.js', 'utf8')
+const version = createHash('sha256').update(worker)
+for (const path of entries) version.update(path).update(readFileSync('dist' + path))
+writeFileSync(
+  'dist/sw.js',
+  `const assets = ${JSON.stringify(entries)}
+const entry = ${JSON.stringify(entry)}
+const cacheId = 'coptic-${version.digest('hex').slice(0, 16)}'
+` + worker,
+)
+
+// Ship the portable build on demand. It stays out of the default app cache.
+const optional = 'dist/runtime/litert-0.21.0'
+mkdirSync(optional, { recursive: true })
+for (const ext of ['js', 'wasm']) {
+  const file = 'litertlm_wasm_compat_asyncify_internal.' + ext
+  const original = 'node_modules/@litert-lm/core/wasm/' + file
+  const target = optional + '/' + file
+  if (existsSync(target)) continue
+  try {
+    linkSync(original, target)
+  } catch {
+    copyFileSync(original, target)
+  }
+}

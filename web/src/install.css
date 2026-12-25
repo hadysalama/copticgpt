@@ -1,0 +1,132 @@
+.installApp {
+  display: grid;
+  gap: 9px;
+  padding: 15px;
+  margin: 4px 0 18px;
+  background: linear-gradient(135deg, #d7a43613, transparent 56%), var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.installHeading,
+.installReadiness > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.installHeading img {
+  flex: none;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.installHeading strong {
+  display: block;
+  font: 590 1.3rem/1.2 var(--serif);
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+.installHeading span {
+  color: var(--faded);
+  font-size: 0.83rem;
+}
+.installHeading svg {
+  margin-left: auto;
+  color: var(--accent);
+}
+.installApp .primary {
+  margin: 5px 0 0;
+  min-height: 44px;
+  padding-inline: 8px;
+  font-size: 0.9rem;
+}
+.installAction {
+  color: var(--accent);
+  font-weight: 560;
+  gap: 7px;
+  min-height: 38px;
+  justify-self: start;
+}
+.installAction svg,
+.installReadiness svg {
+  width: 16px;
+  height: 16px;
+}
+.installAction[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.installTabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 3px;
+  gap: 2px;
+  border-radius: 11px;
+  background: var(--shade);
+}
+.installTabs button {
+  min-height: 38px;
+  border-radius: 9px;
+  font-size: 0.81rem;
+  font-weight: 550;
+}
+.installTabs button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--white);
+  box-shadow: var(--shadow);
+}
+.installApp ol {
+  list-style: none;
+  margin: 3px 0;
+  counter-reset: step;
+  padding: 0;
+}
+.installApp li {
+  position: relative;
+  padding-inline-start: 30px;
+  counter-increment: step;
+}
+.installApp li + li {
+  margin-top: 10px;
+}
+.installApp li::before {
+  content: counter(step);
+  position: absolute;
+  inset-inline-start: 0;
+  width: 21px;
+  height: 21px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--shade);
+  font-weight: 620;
+  font-size: 0.75rem;
+}
+.installApp li svg {
+  width: 1em;
+  height: 1em;
+  color: var(--accent);
+  vertical-align: -0.08em;
+}
+.installReadiness {
+  padding-top: 11px;
+  margin-top: 2px;
+  border-top: 1px solid var(--line);
+}
+.installReadiness > div {
+  gap: 7px;
+  font-weight: 580;
+}
+.installReadiness > div svg {
+  color: var(--gold);
+}
+.installApp .installReadiness p {
+  margin: 3px 0 0;
+  line-height: 1.5;
+  font-size: 0.82rem;
+  color: var(--faded);
+}
+.installReadiness .installAction {
+  margin-top: 4px;
+}

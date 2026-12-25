@@ -1,0 +1,391 @@
+import { runLiteRT, validateLiteRT, clearLiteRT } from './litert.ts'
+import { basePrompt } from './prompt.ts'
+import { useSyncExternalStore } from 'react'
+import { Wllama, type ChatCompletionMessage } from '@wllama/wllama'
+import runtimeUrl from '@wllama/wllama/esm/wasm/wllama.wasm?url'
+import { findGuides, guides, type Turn } from './library.ts'
+
+import { offlineCatalog, type CatalogEntry } from './offlineCatalog.ts'
+
+const ready = 'Ready on this device. Offline questions stay here.'
+type Installation = {
+  model: Blob
+  hash: string
+  runtime?: Blob
+  version: string
+  imported?: boolean
+  lite?: boolean
+}
+type Active = { name: string; size: number; hash: string }
+let active: Active | undefined
+type Status = {
+  active?: Active
+  state: 'missing' | 'downloading' | 'ready' | 'running' | 'error'
+  message: string
+  progress: number
+}
+let status: Status = { state: 'missing', message: 'Checking device storage…', progress: 0 }
+let download: AbortController | undefined
+let checking = false
+const listeners = new Set<() => void>()
+
+function update(state: Status['state'], message: string, progress = 0) {
+  status = { state, message, progress, active }
+  listeners.forEach((listener) => listener())
+}
+
+// Commit both blobs together. An interrupted download must never replace a working model.
+async function storage(action: 'read' | 'write' | 'delete', data?: Installation, signal?: AbortSignal) {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('copticgpt.offline', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('models')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => resolve(request.result)
+  })
+  try {
+    signal?.throwIfAborted()
+    return await new Promise<Installation | undefined>((resolve, reject) => {
+      const transaction = db.transaction('models', action === 'read' ? 'readonly' : 'readwrite')
+      const store = transaction.objectStore('models')
+      // Retain the original key so upgrades recognize an existing Qwen installation.
+      const request =
+        action === 'read'
+          ? store.get('qwen')
+          : action === 'write'
+            ? store.put(data, 'qwen')
+            : store.delete('qwen')
+      const cancel = () => transaction.abort()
+      signal?.addEventListener('abort', cancel, { once: true })
+      transaction.oncomplete = () => {
+        signal?.removeEventListener('abort', cancel)
+        resolve(action === 'read' ? request.result : undefined)
+      }
+      transaction.onabort = () => {
+        signal?.removeEventListener('abort', cancel)
+        reject(transaction.error ?? signal?.reason)
+      }
+    })
+  } finally {
+    db.close()
+  }
+}
+
+function describe(data?: Installation): Active | undefined {
+  if (!data || !(data.model instanceof Blob) || !data.model.size) return
+  if (data.lite && data.imported) return { name: 'Imported LiteRT', hash: 'imported', size: data.model.size }
+  if (!data.runtime?.size || data.version !== runtimeUrl) return
+  const match = offlineCatalog.find((model) => model.hash === data.hash && model.size === data.model.size)
+  if (!match && !data.imported) return
+  return { name: match?.name ?? 'Imported GGUF', hash: data.hash, size: data.model.size }
+}
+async function check() {
+  checking = true
+  try {
+    const data = await storage('read')
+    active = describe(data)
+    if (active) update('ready', ready, 1)
+    else update('missing', data ? 'Download the updated offline model to continue.' : '')
+  } catch {
+    update('error', 'Allow storage for this site to use offline AI.')
+  } finally {
+    checking = false
+  }
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  if (listeners.size === 1 && !checking && !download && status.state !== 'running') void check()
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+export function useOffline() {
+  return useSyncExternalStore(subscribe, () => status)
+}
+
+export function cancelDownload() {
+  download?.abort()
+}
+
+class SetupError extends Error {}
+
+async function runtimeFor(signal: AbortSignal) {
+  const current = await storage('read', undefined, signal)
+  if (current?.version === runtimeUrl && current.runtime?.size) return current.runtime
+  const engine = await fetch(runtimeUrl, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' })
+  if (!engine.ok) throw Error()
+  const runtime = new Blob([await engine.blob()], { type: 'application/wasm' })
+  if (!WebAssembly.validate(await runtime.arrayBuffer()))
+    throw new SetupError('This browser cannot run the model. You can still use the study guides.')
+  return runtime
+}
+
+async function downloadModel(entry: CatalogEntry, signal: AbortSignal) {
+  const response = await fetch(
+    'https://huggingface.co/' + entry.repo + '/resolve/' + entry.revision + '/' + entry.file,
+    { signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' },
+  )
+  if (!response.ok || !response.body) throw new Error()
+  let received = 0
+  const meter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      received += chunk.byteLength
+      if (received > entry.size) throw new Error()
+      const progress = Math.floor((received / entry.size) * 100) / 100
+      if (progress !== status.progress) update('downloading', 'Downloading ' + entry.name + '…', progress)
+      controller.enqueue(chunk)
+    },
+  })
+  const model = await new Response(response.body.pipeThrough(meter)).blob()
+  signal.throwIfAborted()
+  if (model.size !== entry.size) throw new Error()
+  update('downloading', 'Checking the download…', 1)
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await model.arrayBuffer()))
+  if (Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('') !== entry.hash)
+    throw new Error()
+  return model
+}
+
+// The WASM runtime is always shipped with the app. A user file is only data.
+// Load in a disposable worker and check the template before replacing a working model.
+async function withEngine<T>(data: Installation, signal: AbortSignal, use: (engine: Wllama) => Promise<T>) {
+  signal.throwIfAborted()
+  if (!data.runtime) throw new SetupError('Missing GGUF runtime.')
+  const url = URL.createObjectURL(data.runtime)
+  let engine: Wllama | undefined
+  const stop = () => {
+    void engine?.exit().catch(() => {})
+  }
+  try {
+    engine = new Wllama({ default: url }, { suppressNativeLog: true, allowOffline: true })
+    engine.setCompat(null)
+    signal.addEventListener('abort', stop, { once: true })
+    await engine.loadModel([data.model], {
+      n_ctx: 2048,
+      n_batch: 128,
+      n_ubatch: 128,
+      n_threads: 1,
+      n_gpu_layers: 0,
+      rpc_workers: 0,
+      warmup: false,
+      reasoning: false,
+      default_template_kwargs: { enable_thinking: false },
+    })
+    signal.throwIfAborted()
+    if (!engine.getChatTemplate()?.trim())
+      throw new SetupError('Choose an instruction model with an embedded GGUF chat template.')
+    return await use(engine)
+  } finally {
+    signal.removeEventListener('abort', stop)
+    await engine?.exit().catch(() => {})
+    URL.revokeObjectURL(url)
+  }
+}
+
+async function validateFile(file: File) {
+  if (!/\.gguf$/i.test(file.name) || file.size < 24) throw new SetupError('Select a single GGUF chat model.')
+  if (file.size >= 2 ** 32)
+    throw new SetupError(
+      'This browser runtime needs a single GGUF under 4 GiB. Choose a smaller quantization.',
+    )
+  const header = new DataView(await file.slice(0, 24).arrayBuffer())
+  if (
+    header.getUint32(0) !== 0x47475546 ||
+    ![2, 3].includes(header.getUint32(4, true)) ||
+    !header.getBigUint64(8, true) ||
+    !header.getBigUint64(16, true)
+  )
+    throw new SetupError('The file is not a supported GGUF v2 or v3 model.')
+  if (/-\d{5}-of-\d{5}\.gguf$/i.test(file.name))
+    throw new SetupError('Split models are unsupported. Choose a single-file GGUF.')
+}
+
+export async function installOffline(choice: File | string = offlineCatalog[0].hash) {
+  if (checking || download || status.state === 'running') return
+  const local = typeof choice !== 'string'
+  const lite = local && /\.litertlm$/i.test(choice.name)
+  const entry = offlineCatalog.find((row) => row.hash === choice)
+  if (!entry && !local) return
+  download = new AbortController()
+  const { signal } = download
+  update('downloading', local ? 'Checking the selected file…' : 'Preparing the download…')
+  try {
+    if (lite && (!choice.size || choice.size >= 2 ** 32))
+      throw new SetupError('Choose a LiteRT browser model under 4 GiB.')
+    if (local && !lite) await validateFile(choice)
+    const runtime = lite ? undefined : await runtimeFor(signal)
+    signal.throwIfAborted()
+    const model = local
+      ? choice.slice(0, choice.size, 'application/octet-stream')
+      : await downloadModel(entry!, signal)
+    const data = {
+      model,
+      lite,
+      hash: entry?.hash ?? 'imported',
+      imported: local,
+      runtime,
+      version: runtimeUrl,
+    }
+    if (local) {
+      update('downloading', 'Checking model compatibility on this device…')
+      if (lite) {
+        try {
+          await validateLiteRT(model, signal)
+        } catch {
+          throw new SetupError(
+            'LiteRT needs a compatible WebGPU browser, an installed app cache and a browser-ready .litertlm model. Connect for the first setup.',
+          )
+        }
+      } else await withEngine(data, signal, async () => {})
+    }
+    signal.throwIfAborted()
+    update('downloading', 'Saving to this device…', 1)
+    await storage('write', data, signal)
+    if (!lite && active?.name === 'Imported LiteRT') await clearLiteRT().catch(() => {})
+    active = describe(data)
+    update('ready', ready, 1)
+  } catch (error) {
+    if (lite && active?.name !== 'Imported LiteRT') await clearLiteRT().catch(() => {})
+    const message = signal.aborted
+      ? local
+        ? 'Import canceled.'
+        : 'Download canceled.'
+      : error instanceof DOMException && error.name === 'QuotaExceededError'
+        ? 'Free some device storage and try again.'
+        : error instanceof SetupError
+          ? error.message
+          : local
+            ? 'Unable to load this GGUF. Check browser support, model format and available memory.'
+            : 'Could not download or verify the files. Check your connection and available space.'
+    if (active) update('ready', message + ' Your previous model is still available.', 1)
+    else update(signal.aborted ? 'missing' : 'error', message)
+  } finally {
+    download = undefined
+  }
+}
+
+export async function removeOffline() {
+  if (checking || download || status.state === 'running') return
+  update('running', 'Removing the offline model…')
+  try {
+    await storage('delete')
+    await clearLiteRT().catch(() => {})
+    active = undefined
+    update('missing', 'Offline model removed.')
+  } catch {
+    update('ready', 'Could not remove the model. Try again.', 1)
+  }
+}
+
+const arabicGuides: [RegExp, string][] = [
+  [/الساعة السادسة/, 'sixth'],
+  [/ساعات الصلاة|صلوات السواعي/, 'hours'],
+  [/اجبي[ةه]/, 'agpeya'],
+  [/السامري الصالح/, 'samaritan'],
+  [/السنكسار/, 'synaxarium'],
+  [/يوحنا\s*[١1]\s*[:：]\s*[١1](?![٠-٩0-9])/, 'john'],
+  [/مار ?مرقس|القديس مرقس/, 'mark'],
+  [/انطونيوس/, 'anthony'],
+  [/تسبحة نصف الليل/, 'praise'],
+  [/قراءات القداس/, 'readings'],
+  [/القداس الالهي|قداس القديس باسيليوس/, 'liturgy'],
+  [/قراءة الكتاب المقدس/, 'read'],
+]
+
+function messagesFor(question: string, history: Turn[], qwen: boolean) {
+  const normalized = question.replace(/[\u064b-\u065f]/g, '').replace(/[أإآ]/g, 'ا')
+  const id = arabicGuides.find(([pattern]) => pattern.test(normalized))?.[1]
+  const guide = id ? guides.find((g) => g.id === id) : findGuides(question)[0]
+  const clean = (text: string) => text.replace(/[<>]/g, '')
+  const messages: ChatCompletionMessage[] = [
+    {
+      role: 'system',
+      content:
+        basePrompt +
+        ' You are offline and have no access to web or databases. Answer in the language of the question. If unsure, say so. Never invent quotations or references. Give only the final answer.' +
+        (guide && qwen ? '\nUse this study note: ' + guide.answer.slice(0, 500) : '') +
+        (/[\u0621-\u064a]/.test(normalized) && !/[a-z]/i.test(question) ? '\nأجب بالعربية فقط.' : ''),
+    },
+  ]
+  const last = history.at(-1)
+  if (last?.kind === 'Offline' && question.length < 300) {
+    messages.push(
+      { role: 'user', content: clean(last.question.slice(0, 120)) },
+      { role: 'assistant', content: clean(last.answer.slice(0, 200)) },
+    )
+  }
+  const context =
+    guide && !qwen ? 'Passage: ' + guide.answer.slice(0, 500) + '\nAnswer from this passage. Question: ' : ''
+  messages.push({ role: 'user', content: context + clean(question) + (qwen ? ' /no_think' : '') })
+  return { messages, guide }
+}
+
+export async function runOffline(question: string, history: Turn[], signal: AbortSignal): Promise<Turn> {
+  signal.throwIfAborted()
+  if (status.state !== 'ready') throw new Error(status.message || 'Download the offline model first.')
+  if (question.length > 650) throw new Error('Shorten your offline question to 650 characters or less.')
+  update('running', 'Loading the model on this device…')
+  try {
+    const data = await storage('read')
+    active = describe(data)
+    const chosen = active
+    if (!data || !chosen) throw Error()
+    const { messages, guide } = messagesFor(question, history, chosen.name.startsWith('Qwen'))
+    if (data.lite) {
+      update('running', 'Answering with LiteRT on this device…')
+      const answer = await runLiteRT(
+        data.model,
+        messages.map((m) => ({ role: m.role, content: String(m.content) })),
+        signal,
+      )
+      return { question, answer, kind: 'Offline', model: chosen.name, sources: guide ? [guide.source] : [] }
+    }
+    return await withEngine(data, signal, async (engine) => {
+      update('running', 'Answering on this device…')
+      let text = ''
+      await engine.createChatCompletion({
+        messages,
+        stream: true,
+        abortSignal: signal,
+        temperature: 0.25,
+        onData(chunk) {
+          text += chunk.choices[0]?.delta?.content ?? ''
+        },
+      })
+      signal.throwIfAborted()
+      const answer = text
+        .replace(/^[\s\S]*<\/think>/i, '')
+        .replace(/<think>[\s\S]*/i, '')
+        .trim()
+      if (!answer) {
+        if (!guide) throw new Error('Empty response')
+        return {
+          question,
+          kind: 'Offline' as const,
+          model: 'Local study guide',
+          answer: 'The model returned no answer. Here is the matching study guide.\n\n' + guide.answer,
+          sources: [guide.source],
+          links: [guide.href ?? null],
+        }
+      }
+      return {
+        question,
+        answer,
+        kind: 'Offline' as const,
+        model: chosen.name,
+        sources: guide ? [guide.source] : [],
+      }
+    })
+  } catch {
+    signal.throwIfAborted()
+    throw new Error(
+      active
+        ? 'The offline model could not answer. Try a shorter question or open a study guide.'
+        : 'Download the offline model again.',
+    )
+  } finally {
+    if (active) update('ready', ready, 1)
+    else update('missing', 'Download the offline model again.')
+  }
+}

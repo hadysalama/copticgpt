@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#fffcf5">
+    <meta name="application-name" content="CopticGPT">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="CopticGPT">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="description" content="Explore Scripture, prayer, the saints, and Coptic Orthodox worship with a personal study companion.">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/cross.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <style>
+      @keyframes boot-help { from { visibility: hidden } to { visibility: visible } }
+      #bootHelp { animation: boot-help 0s 5s backwards }
+    </style>
+    <title>CopticGPT</title>
+  </head>
+  <body style="margin:0">
+    <div id="root">
+      <div style="display:grid;place-items:center;min-height:100dvh;background:#fffcf5;color:#0a2b60;text-align:center;font:16px system-ui">
+        <div>
+          <img src="/cross.png" width="64" height="64" alt="">
+          <h1>CopticGPT</h1>
+          <noscript>Enable JavaScript to open the app.</noscript>
+          <p id="bootHelp">If the app doesn’t open, <a href="/">try loading again</a>.</p>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

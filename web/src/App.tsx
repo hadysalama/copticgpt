@@ -1,0 +1,1238 @@
+import { qa, qaMode, draftEdit, resetDraft } from './qa.ts'
+import { useEffect, useRef, useState } from 'react'
+import { App as MobileApp } from '@capacitor/app'
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Bookmark,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Flag,
+  Globe,
+  LibraryBig,
+  FileText,
+  Link2,
+  Menu,
+  MessageCircle,
+  Moon,
+  PanelLeft,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Share2,
+  Square,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react'
+import {
+  calendar,
+  diagnosticsNotice,
+  localDate,
+  modes,
+  native,
+  request,
+  share,
+  shareURL,
+  type Mode,
+  type Status,
+} from './client.ts'
+import { OfflineModel } from './OfflineModel.tsx'
+import { completeWithProvider, type Prepared, useProvider } from './provider.ts'
+import { InstallApp } from './InstallApp.tsx'
+import { ProviderSettings } from './ProviderSettings.tsx'
+import { runOffline, useOffline } from './offline.ts'
+import { guides, localAnswer, reflections, safetyAnswer, type Guide, type Turn } from './library.ts'
+import {
+  AnswerSources,
+  ChooseMode,
+  CreateDocument,
+  Dialog,
+  LibraryPanel,
+  modeIcons,
+  Reflection,
+  RequestReference,
+  ResearchProgress,
+  symbols,
+} from './panels.tsx'
+
+const replyLanguages = (() => {
+  if (typeof Intl.DisplayNames === 'undefined') return []
+  const names = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' })
+  const options: string[][] = []
+  for (const a of 'abcdefghijklmnopqrstuvwxyz')
+    for (const b of 'abcdefghijklmnopqrstuvwxyz') {
+      const code = a + b
+      const name = names.of(code)
+      if (name && code !== 'en') options.push([code, name])
+    }
+  options.push(['cop', 'Coptic'])
+  return options.sort((a, b) => a[1].localeCompare(b[1], 'en'))
+})()
+const newId = () => crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
+const sameTurn = (a: Turn, b: Turn) =>
+  a.question === b.question &&
+  a.answer === b.answer &&
+  a.sources.length === b.sources.length &&
+  a.sources.every((source, i) => source === b.sources[i] && a.links?.[i] === b.links?.[i])
+type Chat = { id: string; turns: Turn[] }
+type Panel =
+  | 'Study library'
+  | 'Search chats'
+  | 'Saved answers'
+  | 'Settings'
+  | 'About & privacy'
+  | 'Today'
+  | 'Choose a mode'
+  | 'Share answer'
+  | 'Report an answer'
+  | 'Clear data'
+  | null
+function read<T>(key: string, fallback: T): T {
+  try {
+    return JSON.parse(localStorage.getItem('coptic.' + key) ?? 'null') ?? fallback
+  } catch {
+    return fallback
+  }
+}
+function useStored<T>(key: string, fallback: T) {
+  const [value, set] = useState<T>(() => read(key, fallback))
+  useEffect(() => {
+    try {
+      localStorage.setItem('coptic.' + key, JSON.stringify(value))
+    } catch {
+      console.warn('Device storage unavailable')
+    }
+  }, [key, value])
+  return [value, set] as const
+}
+
+export default function App() {
+  const [chats, setChats] = useState<Chat[]>(() => read('chats', []))
+  const [keep, setKeep] = useStored('history', true)
+  const [includeHistory, setIncludeHistory] = useState(false)
+  const [saved, setSaved] = useStored<Turn[]>('saved', [])
+  const [replyLanguage, setReplyLanguage] = useStored('language', '')
+  const [dark, setDark] = useStored('dark', false)
+  const [large, setLarge] = useStored('large', false)
+  const [mobile, setMobile] = useState(false)
+  const [collapsed, collapse] = useState(false)
+  const [panel, setPanel] = useState<Panel>(null)
+  const [current, setCurrent] = useState('')
+  const [draft, setDraft] = useState('')
+  const [query, setQuery] = useState('')
+  const [round, setRound] = useState(0)
+  const [chosen, setMode] = useState<Mode>()
+  const [includeWeb, setWeb] = useState(false)
+  const offline = useOffline()
+  const provider = useProvider()
+  const [serverStatus, setStatus] = useState<Status>({ model: null, index: 'guides', books: 0 })
+  const [connection, setConnection] = useState<'connecting' | 'ready' | 'unavailable'>(
+    navigator.onLine ? 'connecting' : 'unavailable',
+  )
+  const [attempt, retry] = useState(0)
+  const status = provider ? { ...serverStatus, model: 'custom', models: undefined } : serverStatus
+  const [preference, setPreference] = useStored('free-model', '')
+  const selected =
+    status.models?.find((m) => m.id === preference) ?? status.models?.find((m) => m.id === status.model)
+  const model = selected?.id ?? status.model
+  const [restricted, setRestricted] = useStored('restricted', false)
+  const dev = serverStatus.stage === 'dev'
+  const [sharing, setSharing] = useState<Turn>()
+  const [shareLink, setShareLink] = useState('')
+  const [report, setReport] = useState('')
+  const [busy, setBusy] = useState('')
+  const [progress, setProgress] = useState<string[] | null>(null)
+  const [evidence, setEvidence] = useState<Turn>()
+  const [notice, notify] = useState('')
+  const [error, setError] = useState('')
+  const [date, setDate] = useState(new Date())
+  const [preview, setPreview] = useState<Turn>()
+  const abort = useRef<AbortController | null>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const bottom = useRef<HTMLDivElement>(null)
+  const chat = chats.find((c) => c.id === current)
+  const turns = chat?.turns ?? []
+  const home = !turns.length && !busy
+  const reflection = reflections[date.getDay()]
+  const { civil, coptic } = calendar(date)
+  // A slow status response should not turn an early keystroke into a choice
+  // to run a local model. Explicit offline mode and offline drafts stay local.
+  const mode = chosen ?? (status.model || connection === 'connecting' ? 'agent' : 'offline')
+  const ModeIcon = modeIcons[mode]
+  const local = mode === 'offline'
+  const waiting = !local && connection === 'connecting'
+  const onlineUnavailable = !local && (!model || connection !== 'ready')
+  const web = !local && includeWeb
+  const setupNeeded = local && offline.state !== 'ready' && !busy
+  const destination =
+    (provider ? 'custom/' + provider.id : model) + '/' + status.index + (web ? '/agent-web' : '/agent')
+
+  useEffect(() => {
+    qaMode(local)
+  }, [local])
+  function reconnect() {
+    qa('reconnect')
+    setConnection('connecting')
+    retry((v) => v + 1)
+  }
+  useEffect(() => {
+    let stopped = false
+    let controller: AbortController
+    let retryTimer: ReturnType<typeof setTimeout>
+    async function check(again: boolean) {
+      controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 8000)
+      try {
+        const result = await request<Status>('status', undefined, controller.signal)
+        if (!result.index) throw new Error('Missing library status')
+        if (!stopped) {
+          qa('ready')
+          setStatus(result)
+          setConnection('ready')
+        }
+      } catch {
+        if (stopped) return
+        if (again && navigator.onLine) retryTimer = setTimeout(() => void check(false), 750)
+        else {
+          qa('connect_failed')
+          setConnection('unavailable')
+        }
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    if (navigator.onLine) void check(true)
+    else setConnection('unavailable')
+    return () => {
+      stopped = true
+      clearTimeout(retryTimer)
+      controller?.abort()
+    }
+  }, [attempt])
+  useEffect(() => {
+    window.addEventListener('online', reconnect)
+    const timer = setInterval(() => setDate(new Date()), 60000)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('online', reconnect)
+      abort.current?.abort()
+      abort.current = null
+    }
+  }, [])
+  useEffect(() => {
+    try {
+      if (keep) localStorage.setItem('coptic.chats', JSON.stringify(chats))
+      else localStorage.removeItem('coptic.chats')
+    } catch {
+      notify('Could not save history on this device.')
+    }
+  }, [chats, keep])
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    document.documentElement.classList.toggle('large', large)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0a1931' : '#fffcf5')
+  }, [dark, large])
+  useEffect(() => {
+    if (notice) {
+      const t = setTimeout(() => notify(''), 3200)
+      return () => clearTimeout(t)
+    }
+  }, [notice])
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: 'end' })
+  }, [busy, current, turns.length])
+  useEffect(() => {
+    const box = input.current
+    if (box) {
+      box.style.height = 'auto'
+      box.style.height = Math.min(145, box.scrollHeight) + 'px'
+    }
+  }, [draft, home])
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        open('Search chats')
+      }
+      if (e.key === 'Escape' && !panel) setMobile(false)
+    }
+    document.addEventListener('keydown', key)
+    const back = native
+      ? MobileApp.addListener('backButton', () => {
+          if (panel) close()
+          else if (mobile) setMobile(false)
+          else if (!home) go('')
+          else void MobileApp.minimizeApp()
+        })
+      : null
+    return () => {
+      document.removeEventListener('keydown', key)
+      void back?.then((h) => h.remove())
+    }
+  }, [panel, mobile, home])
+  function close() {
+    setPanel(null)
+    setSharing(undefined)
+    setShareLink('')
+    setPreview(undefined)
+  }
+  function open(value: Panel) {
+    if (value)
+      qa(
+        (
+          {
+            'Study library': 'library',
+            'Search chats': 'chats',
+            'Saved answers': 'saved',
+            Settings: 'settings',
+            'About & privacy': 'about',
+            Today: 'today',
+            'Choose a mode': 'mode_picker',
+            'Share answer': 'share',
+            'Report an answer': 'report',
+            'Clear data': 'clear',
+          } as const
+        )[value],
+      )
+    setMobile(false)
+    setQuery('')
+    setPanel(value)
+  }
+  function cancel() {
+    abort.current?.abort()
+    abort.current = null
+    setBusy('')
+    setProgress(null)
+    setEvidence(undefined)
+  }
+  function go(id: string) {
+    resetDraft()
+    qa(id ? 'open_chat' : 'new_chat')
+    cancel()
+    setWeb(false)
+    if (id && chats.find((c) => c.id === id)?.turns.at(-1)?.kind === 'Offline') setMode('offline')
+    setCurrent(id)
+    setDraft('')
+    setError('')
+    setMobile(false)
+    close()
+  }
+  function add(turn: Turn, previous = chat) {
+    const id = previous?.id ?? newId()
+    setChats((old) =>
+      [{ id, turns: [...(previous?.turns ?? []), turn].slice(-30) }, ...old.filter((c) => c.id !== id)].slice(
+        0,
+        50,
+      ),
+    )
+    setCurrent(id)
+  }
+  function showGuide(g: Guide) {
+    go('')
+    add(localAnswer(g.question), { id: newId(), turns: [] })
+  }
+  async function ask(text: string) {
+    const question = text.trim()
+    if (!question || busy) return
+    setError('')
+    setEvidence(undefined)
+    const safety = safetyAnswer(question)
+    if (safety) {
+      add(safety)
+      setDraft('')
+      return
+    }
+    if (onlineUnavailable) return
+    if (local && offline.state !== 'ready') {
+      setError(offline.message || 'Set up CopticGPT Offline to ask questions on this device.')
+      return
+    }
+    const permission = destination + (!provider && restricted && !web ? '/zdr' : '/allow-retention')
+    const started = performance.now()
+    resetDraft(true)
+    qa('submit', mode)
+    const controller = new AbortController()
+    abort.current = controller
+    setBusy(question)
+    setProgress(local ? null : [])
+    setDraft('')
+    // Keep a synchronous snapshot in case the connection drops in the same chunk as an update.
+    let partial: Turn = { kind: 'Search', question, answer: '', sources: [] }
+    const found = new Map<string, string | null>()
+    const timeout = local ? undefined : setTimeout(() => controller.abort(), 185000)
+    try {
+      if (local) {
+        const previous = turns.filter((t) => t.kind === 'Offline')
+        const result = await runOffline(question, previous, controller.signal)
+        if (!controller.signal.aborted) add({ ...result, kind: 'Offline' })
+        return
+      }
+      const history = (includeHistory ? turns : [])
+        .filter((t) => t.kind === 'AI' && t.consent === permission)
+        .slice(-2)
+        .map((t) => ({ question: t.question, answer: t.answer.slice(0, 1600) }))
+      const prepared = await request<Prepared>(
+        'ask',
+        {
+          mode: 'ai',
+          workflow: mode,
+          question,
+          deep: mode === 'deep',
+          agent: true,
+          web,
+          progress: true,
+          clientToday: localDate(),
+          history: provider ? [] : history,
+          replyLanguage,
+          model,
+          consent: provider ? permission.replace('custom/' + provider.id + '/', 'custom/') : permission,
+        },
+        controller.signal,
+        (label) => {
+          if (abort.current !== controller || controller.signal.aborted) return
+          setProgress((items) => (!items || items.at(-1) === label ? items : [...items.slice(-11), label]))
+        },
+        (update) => {
+          if (abort.current !== controller || controller.signal.aborted) return
+          if ('sources' in update) {
+            if (!found.size) qa('sources', mode, started)
+            update.sources.forEach((source, i) => {
+              found.set(source, update.links?.[i] ?? found.get(source) ?? null)
+            })
+            partial = { ...partial, sources: [...found.keys()], links: [...found.values()] }
+          } else {
+            partial = { ...partial, requestId: update.requestId }
+          }
+          setEvidence(partial)
+        },
+      )
+      if (controller.signal.aborted) throw new Error()
+      if (provider && prepared.readings)
+        setProgress((items) => [...(items ?? []), 'Asking your selected provider'])
+      const reply = provider
+        ? await completeWithProvider(
+            prepared,
+            { consent: permission, history, workflow: mode, replyLanguage },
+            controller.signal,
+          )
+        : prepared
+      if (controller.signal.aborted) throw new Error()
+      setEvidence(undefined)
+      qa(
+        reply.kind === 'AI'
+          ? 'answer'
+          : reply.kind === 'Guide'
+            ? 'guide'
+            : reply.sources.length
+              ? 'sources_only'
+              : 'no_answer',
+        mode,
+        started,
+      )
+      add({ ...reply, workflow: mode, requestId: reply.requestId ?? partial.requestId })
+    } catch (e) {
+      if (abort.current === controller) {
+        qa(
+          controller.signal.aborted ? 'timeout' : provider ? 'provider_failure' : 'interrupted',
+          mode,
+          started,
+        )
+        setDraft(question)
+        if (partial.sources.length) {
+          const reason = controller.signal.aborted
+            ? 'The answer timed out.'
+            : provider && e instanceof Error && !/Unexpected|TypeError|JSON/.test(e.message)
+              ? e.message
+              : 'The answer was interrupted.'
+          add({
+            ...partial,
+            answer: reason + ' You can open the sources found so far or resend your question.',
+          })
+          setEvidence(undefined)
+          return
+        }
+        setError(
+          controller.signal.aborted
+            ? 'Request timed out. Try again.'
+            : e instanceof Error
+              ? e.message
+              : 'Could not send. Please try again.',
+        )
+      }
+    } finally {
+      clearTimeout(timeout)
+      if (abort.current === controller) {
+        abort.current = null
+        setBusy('')
+        setProgress(null)
+      }
+    }
+  }
+  function bookmark(turn: Turn) {
+    const marked = saved.some((t) => sameTurn(t, turn))
+    setSaved(marked ? saved.filter((t) => !sameTurn(t, turn)) : [turn, ...saved].slice(0, 100))
+    notify(marked ? 'Removed from saved' : 'Saved on this device')
+  }
+  function shareAnswer(turn: Turn) {
+    setSharing(turn)
+    setShareLink('')
+    open('Share answer')
+  }
+  useEffect(() => {
+    if (!sharing) return
+    let live = true
+    shareURL(sharing)
+      .then((link) => {
+        if (live) setShareLink(link)
+      })
+      .catch(() => {
+        if (live) notify('Link unavailable. Plain text is still available.')
+      })
+    return () => {
+      live = false
+    }
+  }, [sharing])
+  async function sendShare(turn: Turn, link?: string) {
+    try {
+      const message = await share(turn, link)
+      close()
+      if (message) notify(message)
+    } catch (e) {
+      if (!(e instanceof Error && e.name === 'AbortError')) notify('Could not share this answer.')
+    }
+  }
+  async function sendReport(reason: string) {
+    try {
+      await request('report', { reason, requestId: report || undefined })
+      close()
+      notify('Report sent. Thank you.')
+    } catch {
+      notify('Report could not be sent. Please try again.')
+    }
+  }
+  const panelContent = () => {
+    switch (panel) {
+      case 'Share answer':
+        return (
+          sharing && (
+            <>
+              <p>
+                Share just this question, answer and its sources. Anyone who receives a copy can forward it.
+              </p>
+              <button className="row" onClick={() => void sendShare(sharing)}>
+                <FileText />
+                <span>
+                  <b>Plain text</b>
+                  <small>Send or copy the answer with numbered sources.</small>
+                </span>
+                <ChevronRight />
+              </button>
+              <button
+                className="row"
+                disabled={!shareLink}
+                onClick={() => void sendShare(sharing, shareLink)}
+              >
+                <Link2 />
+                <span>
+                  <b>CopticGPT link</b>
+                  <small>Open a read-only copy with clickable references.</small>
+                </span>
+                <ChevronRight />
+              </button>
+              <p>
+                The link contains the answer itself. Check for personal details before sharing. Shared copies
+                cannot be recalled.
+              </p>
+            </>
+          )
+        )
+      case 'Study library':
+        return <LibraryPanel open={showGuide} status={status} share={shareAnswer} />
+      case 'Today':
+        return (
+          <>
+            <h3>{coptic}</h3>
+            <p>{civil} · Local calendar date</p>
+            <Reflection
+              item={reflection}
+              open={() => showGuide(guides.find((g) => g.id === reflection[2])!)}
+            />
+            <button className="row" onClick={() => showGuide(guides.find((g) => g.id === 'hours')!)}>
+              Explore the hours of prayer
+              <ChevronRight />
+            </button>
+          </>
+        )
+      case 'Saved answers':
+        return preview ? (
+          <>
+            <h3>{preview.question}</h3>
+            <p className="prose" dir="auto">
+              {preview.answer}
+            </p>
+            <AnswerSources turn={preview} />
+            <CreateDocument turn={preview} />
+            <button className="row" onClick={() => void shareAnswer(preview)}>
+              <Share2 /> Share or copy answer
+            </button>
+            <button
+              className="row"
+              onClick={() => {
+                bookmark(preview)
+                setPreview(undefined)
+              }}
+            >
+              <Trash2 /> Remove from saved
+            </button>
+          </>
+        ) : saved.length ? (
+          saved.map((t, i) => (
+            <button className="row" key={i} onClick={() => setPreview(t)}>
+              <Bookmark />
+              <span>{t.question}</span>
+              <ChevronRight />
+            </button>
+          ))
+        ) : (
+          <p>Use the bookmark below an answer to save it here on this device.</p>
+        )
+      case 'Search chats': {
+        const matches = chats.filter((c) =>
+          c.turns.some((t) => (t.question + ' ' + t.answer).toLowerCase().includes(query.toLowerCase())),
+        )
+        return (
+          <>
+            <div className="field">
+              <Search />
+              <input
+                aria-label="Search chats"
+                autoFocus
+                placeholder="Search conversations"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            {matches.length ? (
+              matches.map((c) => (
+                <button className="row" key={c.id} onClick={() => go(c.id)}>
+                  <MessageCircle />
+                  <span>{c.turns[0].question}</span>
+                  <ChevronRight />
+                </button>
+              ))
+            ) : (
+              <p>{chats.length ? 'No matching conversations.' : 'Your questions will appear here.'}</p>
+            )}
+          </>
+        )
+      }
+      case 'Settings':
+        return (
+          <>
+            {dev && <p>Dev preview · {serverStatus.release}</p>}
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={includeHistory}
+                onChange={(e) => setIncludeHistory(e.target.checked)}
+              />
+              Include the last two exchanges for follow-up questions
+            </label>
+            {!provider && (
+              <label className="row">
+                <input
+                  type="checkbox"
+                  checked={restricted}
+                  onChange={(e) => {
+                    setRestricted(e.target.checked)
+                    if (e.target.checked) setWeb(false)
+                  }}
+                />
+                Request no storage by the AI provider
+              </label>
+            )}
+            {restricted && !provider && (
+              <p>Some models may be unavailable. Web search is off with this setting.</p>
+            )}
+            <InstallApp />
+            <ProviderSettings />
+            <OfflineModel />
+            {!provider && status.model && (
+              <>
+                <label className="row">
+                  AI model
+                  <select
+                    aria-label="AI model"
+                    value={model ?? ''}
+                    onChange={(e) => {
+                      setPreference(e.target.value)
+                      setIncludeHistory(false)
+                    }}
+                  >
+                    {status.models?.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  {selected?.contextTokens ? (
+                    <>
+                      Context window of {selected.contextTokens.toLocaleString()} tokens.{' '}
+                      {selected.outputTokens ? (
+                        <>Up to {selected.outputTokens.toLocaleString()} output tokens. </>
+                      ) : null}
+                    </>
+                  ) : null}
+                  Only free text models are listed. Automatic lets OpenRouter choose. Capacity and privacy
+                  filters can limit availability.{' '}
+                  {selected && !selected.reasoning ? 'This model has no adjustable reasoning setting.' : ''}
+                </p>
+              </>
+            )}
+            <label className="row">
+              AI reply language
+              <select
+                aria-label="AI reply language"
+                value={replyLanguage}
+                onChange={(e) => setReplyLanguage(e.target.value)}
+              >
+                <option value="">Match my question</option>
+                <option value="en">English</option>
+                {replyLanguages.map(([code, label]) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p>
+              Online replies follow your question unless you choose a language here. Study guides are in
+              English.
+            </p>
+            {(
+              [
+                ['Dark mode', dark, setDark],
+                ['Larger text', large, setLarge],
+                ['Keep chat history on this device', keep, setKeep],
+              ] as const
+            ).map(([label, on, toggle]) => (
+              <button className="row" key={label} role="switch" aria-checked={on} onClick={() => toggle(!on)}>
+                <span>{label}</span>
+                <span className="switch" />
+              </button>
+            ))}
+            <p>
+              {keep
+                ? 'Up to 50 chats are stored in plain text on this device. History stays local unless you explicitly include earlier messages.'
+                : 'Your chats disappear on reload. Bookmarked answers stay on this device.'}
+            </p>
+            <button className="row" onClick={() => open('About & privacy')}>
+              <CircleHelp /> About & privacy
+            </button>
+            <button className="row danger" onClick={() => open('Clear data')}>
+              <Trash2 /> Clear chats and saved answers
+            </button>
+          </>
+        )
+      case 'Clear data':
+        return (
+          <>
+            <p>This removes all chats and bookmarks from this device.</p>
+            <button
+              className="primary"
+              onClick={() => {
+                go('')
+                setChats([])
+                setSaved([])
+                setIncludeHistory(false)
+                setIncludeHistory(false)
+              }}
+            >
+              Clear chats and bookmarks
+            </button>
+          </>
+        )
+      case 'About & privacy':
+        return (
+          <>
+            <p>
+              CopticGPT is an independent Coptic Orthodox study project in preview. It has no official Church
+              endorsement or affiliation with OpenAI. For personal spiritual guidance, speak with your priest
+              or Father of Confession.
+            </p>
+            <p>
+              The study guides are original summaries. Check important details in the referenced texts. AI can
+              make mistakes.
+            </p>
+            <h3>Your data</h3>
+            <p>
+              Chats stay on this device by default. Offline answers and study guides stay here unless you
+              share them. Online questions and relevant readings go to our search and AI providers, including
+              Pinecone and OpenRouter. Providers may save online questions and use them for training. Keep
+              private details out of your questions.
+            </p>
+            <p>
+              Web search is optional and may send search terms to outside sites. If you connect your own
+              provider, its prices and privacy terms apply.
+            </p>
+            <h3>App diagnostics</h3>
+            <p>{diagnosticsNotice}</p>
+          </>
+        )
+      case 'Choose a mode':
+        return (
+          <ChooseMode
+            mode={mode}
+            status={status}
+            select={(value) => {
+              if (value !== mode) {
+                setWeb(false)
+                setIncludeHistory(false)
+              }
+              qa('mode', value)
+              setMode(value)
+              setError('')
+              close()
+            }}
+          />
+        )
+      case 'Report an answer':
+        return (
+          <>
+            <p>Tell us what went wrong. Your chat stays private.</p>
+            {['Incomplete', 'Incorrect', 'Offensive', 'Unsafe', 'Other'].map((reason) => (
+              <button className="row" key={reason} onClick={() => sendReport(reason)}>
+                {reason}
+                <ChevronRight />
+              </button>
+            ))}
+          </>
+        )
+    }
+  }
+  const privacy = (
+    <button className="footnote" onClick={() => open('About & privacy')}>
+      {dev ? 'Dev · ' : ''}
+      {local
+        ? 'On this device'
+        : provider
+          ? 'Your provider’s data terms apply'
+          : restricted
+            ? 'Limited retention requested'
+            : 'AI providers may save your questions'}{' '}
+      · Privacy & diagnostics
+    </button>
+  )
+  const composer = (
+    <form
+      className="composer"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void ask(draft)
+      }}
+    >
+      <textarea
+        dir="auto"
+        ref={input}
+        aria-label="Ask a question"
+        rows={1}
+        disabled={!!busy}
+        maxLength={1200}
+        placeholder={
+          local
+            ? 'Ask on this device…'
+            : home
+              ? 'Ask about your faith in any language…'
+              : 'Ask another question…'
+        }
+        value={draft}
+        onChange={(e) => {
+          if (local && !chosen) setMode('offline')
+          if (!local) draftEdit()
+          setDraft(e.target.value)
+        }}
+        onKeyDown={(e) => {
+          if (
+            e.key === 'Enter' &&
+            !e.shiftKey &&
+            !e.nativeEvent.isComposing &&
+            !matchMedia('(pointer: coarse)').matches
+          ) {
+            e.preventDefault()
+            void ask(draft)
+          }
+        }}
+      />
+      <div className="tools">
+        <button
+          className="mode"
+          type="button"
+          aria-label={waiting ? 'Connecting' : modes[mode]}
+          disabled={!!busy}
+          onClick={() => open('Choose a mode')}
+        >
+          <ModeIcon />
+          <span>
+            {waiting ? (
+              'Connecting…'
+            ) : mode === 'deep' ? (
+              <>
+                CopticDeep
+                <wbr />
+                Research
+              </>
+            ) : (
+              modes[mode]
+            )}
+          </span>
+          <ChevronDown />
+        </button>
+        {!local && (
+          <button
+            className="webToggle"
+            type="button"
+            aria-label="Web"
+            aria-pressed={web}
+            title={
+              restricted && !provider
+                ? 'Turn off restricted routing in Settings to search the web'
+                : 'Allow web search when needed'
+            }
+            disabled={!!busy || (restricted && !provider)}
+            onClick={() => {
+              qa(web ? 'web_off' : 'web_on')
+              setWeb(!web)
+              setIncludeHistory(false)
+            }}
+          >
+            <Globe aria-hidden="true" />
+            <span>Web</span>
+            {web && <Check aria-hidden="true" />}
+          </button>
+        )}
+        {busy ? (
+          <button
+            className="send"
+            type="button"
+            aria-label="Stop"
+            onClick={(event) => {
+              // React reuses this button as Submit before its default click runs.
+              event.preventDefault()
+              qa('stop', mode)
+              setDraft(busy)
+              cancel()
+            }}
+          >
+            <Square />
+          </button>
+        ) : (
+          <button
+            className="send"
+            type="submit"
+            aria-label="Send question"
+            disabled={!draft.trim() || setupNeeded || onlineUnavailable}
+          >
+            <ArrowUp />
+          </button>
+        )}
+      </div>
+      {connection === 'unavailable' && !busy && (
+        <button type="button" className="row" onClick={reconnect}>
+          <RefreshCw /> Reconnect
+        </button>
+      )}
+    </form>
+  )
+  const setup = (
+    <section className="offlineSetup">
+      <OfflineModel />
+      <button className="row" onClick={() => open('Study library')}>
+        <LibraryBig /> Browse study guides <ChevronRight />
+      </button>
+    </section>
+  )
+  const brand = (
+    <button className="brand" onClick={() => go('')}>
+      <img src="/cross.png" alt="" />
+      CopticGPT
+    </button>
+  )
+  const detail = guides.find((g) => g.id === reflection[2])!
+  return (
+    <div className={'app' + (collapsed ? ' collapsed' : '') + (mobile ? ' expanded' : '')}>
+      {mobile && <button aria-label="Close navigation" className="shade" onClick={() => setMobile(false)} />}
+      <aside>
+        <header>
+          {brand}
+          <button aria-label="Collapse sidebar" className="icon desktop" onClick={() => collapse(true)}>
+            <PanelLeft />
+          </button>
+          <button aria-label="Close sidebar" className="icon phone" onClick={() => setMobile(false)}>
+            <X />
+          </button>
+        </header>
+        <button
+          className="primary new"
+          onClick={() => {
+            go('')
+            input.current?.focus()
+          }}
+        >
+          <Plus /> New chat
+        </button>
+        <nav>
+          <button onClick={() => open('Search chats')}>
+            <Search />
+            Search chats<kbd>⌘ K</kbd>
+          </button>
+          <button onClick={() => open('Study library')}>
+            <LibraryBig />
+            Study library
+          </button>
+          <button onClick={() => open('Saved answers')}>
+            <Bookmark />
+            Saved answers
+          </button>
+        </nav>
+        <section className="recent">
+          <h4>Recent chats</h4>
+          {chats.length ? (
+            chats.map((c) => (
+              <div key={c.id} className={current === c.id ? 'selected' : ''}>
+                <button onClick={() => go(c.id)}>{c.turns[0].question}</button>
+                <button
+                  className="icon"
+                  aria-label="Delete chat"
+                  onClick={() => {
+                    if (c.id === current) go('')
+                    setChats(chats.filter((v) => v.id !== c.id))
+                  }}
+                >
+                  <Trash2 />
+                </button>
+              </div>
+            ))
+          ) : (
+            <p>Your chats will appear here.</p>
+          )}
+        </section>
+        <Reflection item={reflection} open={() => showGuide(detail)} />
+        <nav className="last">
+          <button onClick={() => open('Settings')}>
+            <Settings /> Settings
+          </button>
+        </nav>
+      </aside>
+      <main>
+        <header className="top">
+          {collapsed && (
+            <button aria-label="Expand sidebar" className="icon desktop" onClick={() => collapse(false)}>
+              <PanelLeft />
+            </button>
+          )}
+          <button className="icon phone" aria-label="Open menu" onClick={() => setMobile(true)}>
+            <Menu />
+          </button>
+          <div className="phone">{brand}</div>
+          <button className="date desktop" onClick={() => open('Today')}>
+            <CalendarDays />
+            {civil}
+            {coptic && (
+              <>
+                <i />
+                {coptic}
+              </>
+            )}
+          </button>
+          <button
+            className="icon theme"
+            aria-label={dark ? 'Light mode' : 'Dark mode'}
+            onClick={() => setDark(!dark)}
+          >
+            {dark ? <Sun /> : <Moon />}
+          </button>
+        </header>
+        {home ? (
+          <div className="home">
+            <div className="landscape" />
+            <div className="welcome">
+              <button className="date phone" onClick={() => open('Today')}>
+                <CalendarDays />
+                {coptic || civil}
+              </button>
+              <div className="ornament">
+                <span />
+                <img src="/cross.png" alt="" />
+                <span />
+              </div>
+              <h1>Peace be with you</h1>
+              <p className="intro">Your companion for exploring the Coptic Orthodox faith.</p>
+              {composer}
+              {privacy}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                  {evidence?.requestId && <RequestReference id={evidence.requestId} />}
+                </p>
+              )}
+              {setupNeeded ? (
+                setup
+              ) : (
+                <>
+                  <div className="cards">
+                    {guides.slice(round * 4, round * 4 + 4).map((g) => {
+                      const Icon = symbols[g.topic]
+                      return (
+                        <button key={g.id} onClick={() => showGuide(g)}>
+                          <div>
+                            <span>
+                              <Icon />
+                            </span>
+                            <ArrowUpRight />
+                          </div>
+                          <strong>{g.question}</strong>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <button className="refresh" onClick={() => setRound((round + 1) % 3)}>
+                    <RefreshCw />
+                    More questions
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="conversation">
+            <div className="scroll">
+              <div className="thread">
+                {turns.map((t, i) => (
+                  <article key={i}>
+                    <div className="user" dir="auto">
+                      {t.question}
+                    </div>
+                    <h3>
+                      <img
+                        src="/cross.png"
+                        width={32}
+                        height={32}
+                        alt=""
+                        onError={(e) => {
+                          const image = e.currentTarget
+                          if (!image.src.endsWith('/icon-192.png')) image.src = '/icon-192.png'
+                        }}
+                      />
+                      CopticGPT{' '}
+                      <small>
+                        {t.kind === 'Guide'
+                          ? 'Study guide'
+                          : t.kind === 'Search'
+                            ? 'Sources'
+                            : t.kind === 'Offline'
+                              ? 'Offline'
+                              : dev
+                                ? (t.model?.split('/').pop()?.replace(':free', '') ?? t.kind)
+                                : null}
+                      </small>
+                    </h3>
+                    <div className="prose" dir="auto">
+                      {t.answer}
+                    </div>
+                    <AnswerSources turn={t} />
+                    <CreateDocument turn={t} />
+                    <div className="actions">
+                      <button
+                        aria-label="Save answer"
+                        className="icon"
+                        aria-pressed={saved.some((s) => sameTurn(s, t))}
+                        onClick={() => bookmark(t)}
+                      >
+                        <Bookmark />
+                      </button>
+                      <button
+                        aria-label="Share or copy answer"
+                        className="icon"
+                        onClick={() => void shareAnswer(t)}
+                      >
+                        <Share2 />
+                      </button>
+                      {(t.kind === 'AI' || (t.kind === 'Search' && t.requestId)) && (
+                        <button
+                          aria-label="Report answer"
+                          className="icon"
+                          onClick={() => {
+                            setReport(t.requestId ?? '')
+                            open('Report an answer')
+                          }}
+                        >
+                          <Flag />
+                        </button>
+                      )}
+                    </div>
+                    {i === turns.length - 1 && !busy && (
+                      <div className="related">
+                        {t.related?.map((id) => {
+                          const g = guides.find((item) => item.id === id)!
+                          return (
+                            <button key={id} onClick={() => add(localAnswer(g.question))}>
+                              {g.question}
+                              <ChevronRight />
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </article>
+                ))}
+                {busy && (
+                  <>
+                    <div className="user" dir="auto">
+                      {busy}
+                    </div>
+                    {progress ? (
+                      <ResearchProgress steps={progress} evidence={evidence} dev={dev} />
+                    ) : (
+                      <p role="status">{offline.message || 'Answering on this device…'}</p>
+                    )}
+                  </>
+                )}
+                {setupNeeded && setup}
+                <div ref={bottom} />
+              </div>
+            </div>
+            <div className="dock">
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                  {evidence?.requestId && <RequestReference id={evidence.requestId} />}
+                </p>
+              )}
+              {composer}
+              {privacy}
+            </div>
+          </div>
+        )}
+      </main>
+      {panel && (
+        <Dialog title={panel} close={close} key={panel}>
+          {panelContent()}
+          {notice && <p role="status">{notice}</p>}
+        </Dialog>
+      )}
+      {!panel && notice && (
+        <div className="toast" role="status">
+          <Check />
+          {notice}
+        </div>
+      )}
+    </div>
+  )
+}

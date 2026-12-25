@@ -1,0 +1,43 @@
+.provider {
+  margin: 10px 0 18px;
+  border: 1px solid var(--border);
+  padding: 14px 16px;
+  border-radius: 15px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+.provider summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--ink);
+}
+.provider summary svg {
+  vertical-align: middle;
+  margin-right: 0.65rem;
+}
+.provider label {
+  display: block;
+  margin: 0.75rem 0;
+  color: var(--ink);
+  font-weight: 550;
+}
+.provider input,
+.provider select {
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  padding: 9px 10px;
+  border-radius: 9px;
+  margin-top: 5px;
+  background: var(--paper);
+  color: var(--text);
+}
+.provider input:read-only {
+  color: var(--faded);
+}
+.provider [role='alert'] {
+  color: var(--gold);
+}

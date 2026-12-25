@@ -17,6 +17,9 @@ dist/
 *.sqlite*
 *.gguf
 *.litertlm
+*.e5pack
+library.jsonl.gz
+**/chroma/chroma.sqlite3
 *.task
 .DS_Store
 __pycache__/

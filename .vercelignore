@@ -2,6 +2,11 @@
 .env*
 *.key
 *.sqlite*
+*.e5pack
+library.jsonl.gz
+**/chroma/
+*.gguf
+*.litertlm
 *.log
 *.pdf
 *.docx
@@ -24,5 +29,5 @@ dist
 scripts/*.py
 
 .gitattributes
-scripts/offline-chroma-requirements.txt
+scripts/offline-chroma*
 scripts/ccel-works.json

@@ -1,8 +1,48 @@
 # CopticGPT on iPhone and iPad
 
-The current milestone is the web app in Safari and on the Home Screen. Use the [staging address](https://copticgpt-test.vercel.app/) consistently. A different preview hostname has separate browser storage.
+The native app bundles the web interface in Capacitor and adds iOS document handling, local speech synthesis and a LiteRT-LM engine. Safari, Home Screen installations and the native app can each keep a separate library, chat history and model. Use the [staging address](https://copticgpt-test.vercel.app/) consistently for browser tests.
 
-## Install before saving chats or downloading the model
+## Build the native app
+
+Use an Apple Silicon Mac with Xcode 26 or newer, a matching iOS Simulator runtime and Node.js 24. The Xcode target supports iOS 15.4 and later. Use iOS 16.4 or newer for features that rely on Compression Streams. See the [Capacitor setup guide](https://capacitorjs.com/docs/v8/getting-started/environment-setup) and [Apple’s Xcode requirements](https://developer.apple.com/support/xcode/).
+
+From the repository root, build an unsigned Simulator app with the public Epignosis test origin.
+
+```sh
+npm ci
+npm run build:mobile -- --tester
+npx cap sync ios
+xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/DerivedData \
+  ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+```
+
+Run `npx cap open ios` to select a Simulator in Xcode. A physical device also needs development signing. The origin is public build configuration. Keep all service credentials on the server. Epignosis accepts the app’s `capacitor://localhost` origin. The app uses HTTPS for online questions and requires no App Transport Security exception.
+
+The app target pins [LiteRT-LM 0.21.0](https://github.com/google-ai-edge/LiteRT-LM/releases/tag/v0.21.0) at [a38b9962](https://github.com/google-ai-edge/LiteRT-LM/blob/a38b9962f8f24a65b23d2d870770e43d7da2c8f6/Package.swift). Its Swift tools requirement is 5.9 and its minimum iOS version is 15.0. The binary includes arm64 device and arm64 Simulator slices. Intel Simulator builds are unsupported. Keep this dependency in the Xcode project because Capacitor regenerates the local CapApp-SPM manifest during sync.
+
+Google built both slices with SDK 27.0. Prefer Xcode 27 for the first device check. Swift Package Manager should embed the dynamic framework. After the Simulator build, verify that the app contains the binary and lists its runtime dependency.
+
+```sh
+app=ios/DerivedData/Build/Products/Debug-iphonesimulator/App.app
+test -f "$app/Frameworks/CLiteRTLM.framework/CLiteRTLM"
+xcrun otool -L "$app/App" "$app/Frameworks/CLiteRTLM.framework/CLiteRTLM"
+```
+
+When Xcode puts debug code in a separate library, also run `xcrun otool -L "$app/App.debug.dylib"`. Look for `@rpath/CLiteRTLM.framework/CLiteRTLM` in the app’s dependencies. The device slice weak-links CoreAI. Local CPU inference uses LiteRT-LM.
+
+## Test the native features
+
+- **Google AI Edge Gallery models.** Make a trusted CPU-compatible `.litertlm` file available locally in Files. In **CopticGPT Offline**, select **Google AI Edge Gallery · LiteRT** and **Choose .litertlm from Files**. Try the standard [Gemma 4 E4B](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm) file `gemma-4-E4B-it.litertlm`. If memory is limited, try [E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm). WebGPU and accelerator-specific builds can be incompatible. The app cannot read Gallery’s private downloads directly. A file stored only in the cloud may require a provider download first.
+- **Installation and privacy.** Leave room for the new file and the current installation during replacement. The native picker accepts a single file under 4 GiB. The app checks the file header, reads model metadata and opens a test conversation before switching. Use trusted sources because this check cannot establish a file’s provenance. The app protects its private model folder and excludes it from backup. The original stays in Files. Test a canceled replacement, an invalid file, removal and a cold launch in airplane mode.
+- **Local answers.** Ask a short English question and an Arabic question, stop a reply, then background and reopen the app. Each generation uses a fresh text conversation via the [Swift CPU API](https://developers.google.com/edge/litert-lm/swift). Context includes the instructions, question, evidence and reply. It is normally 4,096 tokens and drops to 2,048 on devices with less than 4 GiB of RAM or after an initialization failure. A smaller model context takes precedence. There is no separate reply cap. Backgrounding or memory pressure requests cancellation and engine unload. A large model can still exceed a phone’s working memory.
+- **Private libraries.** Open an `.e5pack` in Files using CopticGPT while the app is closed and again while running. Confirm the library before import. Cancel once and verify that the previous index survives. The app reads a private snapshot in chunks of up to 512 KiB and preserves the source file. The shared worker checks the archive and checksum. Also test **Import library from Files** with both `.e5pack` and `.jsonl.gz`. The app registers only its own document type with iOS.
+- **Save to Files.** Generate each of DOCX, PPTX and XLSX and export a companion ZIP. Save and reopen each type, then cancel the picker and try again. The native export accepts these app-generated files up to 8 MiB. The user selects the destination.
+- **Read aloud.** Choose the device voice, enable airplane mode and disable Wi-Fi. Test English and Arabic answers using installed voices, then try a language without a matching voice. The app lists the [available system voices](https://developer.apple.com/documentation/avfaudio/avspeechsynthesisvoice/speechvoices()) and filters out third-party voices. It also skips personal and novelty voices on iOS 17 and later. No microphone or Personal Voice permission should appear for playback.
+- **Playback controls.** Check 0.85×, 1× and 1.3×. Pause during a phrase, resume at the start of that phrase and switch answers rapidly. An older Stop request must leave the newer phrase playing. Verify that backgrounding the app or starting dictation stops playback. The [speech synthesizer uses a separate system-managed session](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/usesapplicationaudiosession).
+- **Dictation.** Test both microphone denial and approval when beginning dictation. Verify that no permission dialog appears on launch, a transcript can be edited before sending, and going into the background stops recording. The microphone permission supports local audio capture. Availability of the downloaded Whisper pack in the native WebView still needs device verification. System keyboard dictation remains a separate option.
+
+## Safari and Home Screen setup
 
 1. Open staging in Safari. Use **Share → Add to Home Screen**. Turn on **Open as Web App** if shown, then tap **Add**. See [Apple's installation instructions](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/27/ios/27).
 2. Launch the new Home Screen icon while connected. Open **Settings** and wait for **Study guides ready offline**. This confirms that the web app and guide assets are cached.
@@ -11,6 +51,8 @@ The current milestone is the web app in Safari and on the Home Screen. Use the [
 Safari and the Home Screen app maintain separate local data. [WebKit explains](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/) that installing a web app does not copy local storage. A model, chats or bookmarks saved in Safari can be absent in the installed app. Keep a separate copy of important answers. Clearing website data or [storage eviction](https://webkit.org/blog/14403/updates-to-storage-policy/) can remove cached assets, chat data and the downloaded model.
 
 ## Verification record
+
+Native checks on Linux validated Swift syntax, Xcode source and package references, the document type and microphone declaration, both storyboard XML files and the export names and MIME types shared with TypeScript. The published iOS framework archive matched the package SHA-256. Mach-O inspection confirmed the arm64 slices, target platforms, deployment versions and dynamic dependencies. Xcode compilation, framework embedding, runtime imports, read-aloud controls, microphone permission flows, model inference and device memory limits still require native testing.
 
 On December 25, 2026, a local production build passed four Chromium 161 touch simulations on Linux ARM64. The test used a local status fixture and simulated Apple user agents and standalone flags.
 
@@ -39,11 +81,11 @@ Run this list in Safari and again from the Home Screen. Record the hardware, OS,
 
 The JavaScript compilation target alone cannot guarantee support for every browser API. [Safari 16.4 introduced Compression Streams](https://webkit.org/blog/13966/webkit-features-in-safari-16-4/), used to open compressed share links. Send plain text if a recipient cannot decode a link. Custom-provider requests use an AbortController for cancellation. Test older devices for graceful failure. WebAssembly, memory and storage availability vary independently.
 
-## Future native iOS work
+## Optional future Apple integrations
 
-Keep this separate from the web milestone. The PWA currently uses the downloaded model for local inference. A future native app could offer Apple's on-device model through a Swift Capacitor plugin.
+Apple’s on-device Foundation Models framework could provide another native engine alongside LiteRT-LM.
 
-1. Use a compatible Mac, Xcode with the appropriate iOS SDK, Node 24, the Capacitor iOS project and a physical Apple Intelligence-capable device. Check [Apple's Xcode requirements](https://developer.apple.com/support/xcode/) and [the project build notes](MOBILE.md). Defer signing and distribution until the native milestone.
+1. Use a compatible Mac and a physical Apple Intelligence-capable device. Follow the [project build notes](MOBILE.md).
 2. Gate the Swift integration by framework and OS availability. Check [SystemLanguageModel availability](https://developer.apple.com/documentation/foundationmodels/detecting-available-apple-foundation-models) and language support. Present eligibility, disabled Apple Intelligence and model-download states clearly. Retain local guides and the optional downloaded model when unavailable.
 3. Expose availability, generation and cancellation through a narrow bridge. Use an on-device [Foundation Models](https://developer.apple.com/foundation-models-framework/) session with the same CopticGPT instructions, bounded local context and verified source IDs. Require a user choice before any online request. Measure memory, time to first answer, accuracy and citation quality in each supported language.
 4. Evaluate [App Intents](https://developer.apple.com/documentation/appintents) and [App Shortcuts](https://developer.apple.com/documentation/appintents/appshortcut) for opening the study library or starting an offline question. Keep private chat text and bookmarks out of suggested commands and search indexes.

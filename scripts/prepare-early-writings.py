@@ -17,6 +17,8 @@ PRINTS = {
     "antenicenefather06robeuoft": ("6b60642526bfd7df58aeacc34d913ac1828c7b9cc30d8a3c81645dd3537640b8", 14),
     "antenicenefather02robeuoft": ("2572cb9447a61eabb075deec11b362de158cda48967f2d3b7eb6fa792e6b056e", 14),
     "bishopsarapionsp00sera_0": ("98dc566cb3f75dcf5e536a1cd86ca8711819179e4066c2f31b46fe0e6ac3cdbf", 4),
+    "SelectWorksOfSEphremTheSyrian": ("c7c5d0f0f414b0a668858504169780913bd6e3801047917c4a8144f6a0dec788", 27),
+    "FiftySpiritualHomiliesOfStMacarius": ("b48de237b7526ca9774faf2da81da544d142604e9ae9d2d8e47bee841b2659b4", 57),
 }
 
 
@@ -105,7 +107,11 @@ def additional(root, locations):
                 checked_file(root, review["source_artifact"], digest)
                 checked.add(digest)
             rights = review["rights_url"]
-            if rights == "https://commons.ptsem.edu/id/" + identifier:
+            # Commons describes the Mason scan as a DjVu. The checked PDF and
+            # page numbers are those of the matching Internet Archive file.
+            if (rights == "https://commons.ptsem.edu/id/" + identifier or
+                    (identifier == "FiftySpiritualHomiliesOfStMacarius" and
+                     rights == f"https://commons.wikimedia.org/wiki/File:{identifier}.djvu")):
                 url = f"https://archive.org/download/{identifier}/{identifier}.pdf"
                 check(url == review["edition_source"], key)
             else:

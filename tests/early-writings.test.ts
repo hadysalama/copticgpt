@@ -32,7 +32,7 @@ test('the public reader contains reviewed texts once and keeps online-only editi
   const ids = new Set(earlyWorks.map((work) => work.id))
   assert.equal(ids.size, earlyWorks.length)
   assert.equal(earlyWorks.filter((book) => !book.sections).length, 313)
-  assert.ok(earlyWorks.length >= 454)
+  assert.ok(earlyWorks.length >= 456)
   for (const work of earlyWorks) {
     assert.equal(work.id, createHash('sha256').update(work.title).digest('hex').slice(0, 16))
     assert.equal(work.title, [work.author, work.work, work.edition].join(' · '))
@@ -97,6 +97,25 @@ test('a printed page and a scan leaf stay distinct in the reader, Pinecone match
   assert.deepEqual(bookCitation(book.title, 'p. 77'), { source: book.title + ' · p. 77' })
   assert.deepEqual(bookCitation('Unknown edition', 'p. 1'), { source: 'Unknown edition · p. 1' })
   assert.equal(selectPassages('union', [{ ...hit, body: text, locations: '[{}]' }]).length, 0)
+})
+
+test('hymn ranges and numbered homilies cite the correct print pages in the two facsimiles', async () => {
+  const hymns = earlyWorks.find((row) => row.edition.startsWith('Morris 1847'))!
+  const rhythms = await openEarlyWork(hymns.id)
+  assert.equal(rhythms.length, 80)
+  assert.match(rhythms[0].url, /&page=133$/)
+  assert.match(rhythms[73].label, /74 · pp\. 342–344$/)
+  assert.match(rhythms[74].label, /75 · pp\. 344–346$/)
+  assert.match(rhythms[74].url, /&page=371$/)
+  assert.match(rhythms[79].url, /&page=387$/)
+  const homilies = earlyWorks.find((row) => row.edition.startsWith('Mason 1921'))!
+  const pages = await openEarlyWork(homilies.id)
+  assert.equal(pages.length, 311)
+  assert.match(homilies.author, /Pseudo-Macarius/)
+  assert.match(pages[0].url, /\.pdf#page=58$/)
+  assert.equal(pages[310].label, 'Homily L · p. 311')
+  assert.match(pages[310].url, /\.pdf#page=368$/)
+  assert.equal(bookCitation(homilies.title, 'p. 311').url, pages[310].url)
 })
 
 test('offline Fathers searches keep terms private, rank a phrase and support cancellation', async () => {

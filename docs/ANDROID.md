@@ -1,8 +1,39 @@
 # CopticGPT on Android
 
-The current Android experience is an installable web app. Use the [staging address](https://copticgpt-test.vercel.app/) consistently. Each hostname has its own storage. No Android package has been compiled or signed as part of this review.
+Android has a Capacitor test app and an installable web app. The APK embeds its own copy of the interface. The APK, Chrome and installed web apps maintain separate storage. For web testing, use the [staging address](https://copticgpt-test.vercel.app/) consistently.
 
-## Install and prepare for offline use
+## Android test app
+
+Use Node.js 24, JDK 21, Android SDK Platform 36 and Build Tools 35.0.0. Build for 64-bit ARM phones or x86-64 emulators running API 24+ with a current Android System WebView. The test app connects to the public staging origin. No provider keys belong in this build.
+
+```sh
+npm ci
+npm run build:mobile -- --tester
+npx cap sync android
+cd android
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:connectedDebugAndroidTest
+```
+
+The last two commands require a connected device or emulator. The debug APK uses a development certificate. Keep your original book and model files elsewhere before uninstalling or switching certificates. The app opts out of Android backup and device transfer. [Android backup controls](https://developer.android.com/identity/data/autobackup)
+
+### Native features to check
+
+- **Offline books.** Use **Import library from Files** to choose a trusted `.e5pack` or `.jsonl.gz`. [Android's system document picker](https://developer.android.com/training/data-storage/shared/documents-files) grants access to the selected item. Some providers also offer **Open with CopticGPT** for `.e5pack`. If the provider hides the extension, use the picker inside the app. Opening a file offers it for approval. An opaque identifier restricts reads to the offered file in chunks up to 512 KiB. The app checks the archive before replacing an existing index.
+- **Local models.** Use a native Google AI Edge Gallery `.litertlm` package, such as [Gemma 4 E4B](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm), up to 4 GiB. Keep enough storage for a private copy and the previously installed model. The Android plugin initializes the candidate before committing the selection. Cancellation leaves the previous model intact. Each question gets a new text-only conversation using two CPU threads and a shared input and output context of 4,096 tokens, or 2,048 below 6 GiB RAM. There is no separate output-token cap. Close other memory-intensive apps or select a smaller model if loading fails. [Google's Android LiteRT-LM guide](https://ai.google.dev/edge/litert-lm/android)
+- **Speech.** Device read-aloud uses an installed local Android voice. Add an offline English or Arabic voice in the system speech settings if necessary. Test Stop while the engine initializes, change languages, lock the screen and verify speech stops. Microphone access is requested when you use dictation. Denying access leaves typing available. No camera or broad storage permission is requested.
+- **Exports.** Save a DOCX, PPTX, XLSX or skill ZIP through Android’s **Create document** picker. Test cancellation, low space and opening the result. The app accepts generated exports up to 8 MiB. The destination can be a cloud provider if you choose one.
+
+### Android verification scope
+
+The local JVM suite covers accepted filenames and file types, exact sizes, unauthorized and out-of-range reads, invalid model headers and interrupted candidate copies. The Android instrumentation suite checks packaged assets, backup policy, local origin, plugin registration and file URI restrictions. Check the actual Android speech service, permission prompts, provider grants, model loading, cancellation, memory pressure, portrait and landscape layouts, and relaunch in airplane mode on a phone.
+
+The native build packages the English and Arabic Bible and patristic index as plain JSON. Android packaging expands gzip assets and strips the suffix, so a request for a packaged `.json.gz` can fail. Keep the native paths and the instrumentation test aligned.
+
+The Android app pins LiteRT-LM 0.21.0. A Linux ARM64 CPU smoke test of this release with [Qwen3 0.6B dynamic, 343 MB](https://huggingface.co/litert-community/Qwen3-0.6B/blob/8d42ab5f1db14cad987fac57aeb17d070f9e180d/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm) answered a short Bible question correctly at 2,048 tokens. Peak process memory was about 2 GiB. The host result does not predict an Android phone’s latency or available memory. Confirm larger Gemma models separately on a 64-bit phone. The app requests the YNNPACK CPU backend for models of at least 2 GiB and the standard CPU backend for smaller files.
+
+## Install and prepare the web app for offline use
 
 1. Open the staging address in Chrome. Choose **Menu → Settings → Install CopticGPT**. If Chrome does not offer the browser prompt, use Chrome’s menu and look for **Install app** or **Add to Home screen**. [Browser install prompts depend on eligibility and browser support.](https://web.dev/learn/pwa/installation-prompt)
 2. Launch the app from its icon while connected. In Settings, wait for **Study guides ready offline**. The guides are prewritten and included with the app.
@@ -46,9 +77,9 @@ These results measure the web client in emulation. Phone performance, actual hom
 - Interrupt a model download. Check retry, low disk space, backgrounding, thermal limits, airplane mode and cancel during generation. Record cold start, memory, latency and quality for English and Arabic. Verify that unsupported devices keep access to guides.
 - Hold a draft open across a staging update. Check for updates, save the draft, reload and confirm the offline app still opens. Verify that the model is either ready or explicitly requests a fresh download.
 
-## Future native Android option
+## Future Android AICore option
 
-The [Chrome Prompt API](https://developer.chrome.com/docs/ai/prompt-api) does not currently expose its foundation model to Android web pages. Installing the PWA does not grant access to Android’s AICore service. Keep the opt-in web model available. For a future native milestone, evaluate the following integration.
+The [Chrome Prompt API](https://developer.chrome.com/docs/ai/prompt-api) does not currently expose its foundation model to Android web pages. Installing the PWA does not grant access to Android’s AICore service. The current native runtime uses a model selected from Files. A future integration could also offer the system-managed model.
 
 1. Compare Android SDK requirements before adding a dependency. The project currently supports API 24 and up. [ML Kit direct model access](https://developers.google.com/ml-kit/genai/prompt/android/get-started) requires API 26 or newer and Kotlin 2.0 or newer for Kotlin projects. Evaluate a separate build variant or an explicit minimum version change. A runtime check alone cannot resolve a manifest incompatibility.
 2. Implement a [local Capacitor plugin](https://capacitorjs.com/docs/android/custom-code) with narrowly scoped availability, download, prompt and cancellation methods. Register it only in the Android app. Never pass provider keys or network tools through the bridge.

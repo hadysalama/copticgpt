@@ -1,8 +1,10 @@
 package com.hadysalama.copticgpt;
 
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.CancellationSignal;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import com.getcapacitor.JSObject;
@@ -11,8 +13,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** One temporary Android document grant. Only its opaque id is usable by the web client. */
 @CapacitorPlugin(name = "OfflineLibrary")
@@ -22,13 +25,14 @@ public class OfflineLibraryPlugin extends Plugin {
     private String id;
     private String name;
     private int size;
-    private Uri document;
-    private InputStream stream;
-    private int position;
+    private LibraryStream stream;
+    private CancellationSignal opening;
+    private ExecutorService reads;
+    private PluginCall reading;
     private boolean destroyed;
 
     void receive(Intent intent) {
-        // The Capacitor plugin queue serializes access to the stream off the UI thread.
+        // Only the Capacitor queue changes the pending offer and active call.
         bridge.execute(() -> inspect(intent));
     }
 
@@ -48,10 +52,23 @@ public class OfflineLibraryPlugin extends Plugin {
                 String title = meta.getString(meta.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME));
                 long bytes = meta.getLong(meta.getColumnIndexOrThrow(OpenableColumns.SIZE));
                 if (!DocumentPolicy.library(title, bytes)) throw new IOException();
-                document = uri;
                 id = UUID.randomUUID().toString();
                 size = (int) bytes;
                 name = title;
+                var resolver = getContext().getContentResolver();
+                var signal = new CancellationSignal();
+                opening = signal;
+                reads = Executors.newSingleThreadExecutor();
+                stream = new LibraryStream(() -> {
+                    AssetFileDescriptor file = resolver.openAssetFileDescriptor(uri, "r", signal);
+                    if (file == null) throw new IOException();
+                    try {
+                        return file.createInputStream(); // Closing this stream owns the descriptor.
+                    } catch (IOException | RuntimeException error) {
+                        file.close();
+                        throw error;
+                    }
+                });
             }
             // Only metadata is inspected here. The app must ask before reading the file.
             notifyListeners("available", new JSObject(), true);
@@ -72,37 +89,28 @@ public class OfflineLibraryPlugin extends Plugin {
     public void read(PluginCall call) {
         int offset = call.getInt("offset", -1);
         int length = call.getInt("length", -1);
-        if (!DocumentPolicy.permitsRead(id, call.getString("id"), size, offset, length)) {
+        if (reading != null || !DocumentPolicy.permitsRead(id, call.getString("id"), size, offset, length)) {
             call.reject("Invalid library read request.");
             return;
         }
-        try {
-            // Cloud providers may return a pipe. Keep the sequential read path
-            // streaming and reopen only for a backwards seek.
-            if (stream == null || offset < position) {
-                closeStream();
-                stream = getContext().getContentResolver().openInputStream(document);
-                if (stream == null) throw new IOException();
+        // A blocked cloud provider must not monopolize the shared plugin queue.
+        reading = call;
+        LibraryStream selected = stream;
+        reads.execute(() -> {
+            try {
+                String bytes = Base64.encodeToString(selected.read(offset, length), Base64.NO_WRAP);
+                bridge.execute(() -> complete(call, bytes));
+            } catch (IOException | RuntimeException error) {
+                bridge.execute(() -> complete(call, null));
             }
-            while (position < offset) {
-                long skipped = stream.skip(offset - position);
-                if (skipped == 0) {
-                    if (stream.read() == -1) throw new IOException();
-                    skipped = 1;
-                }
-                position += (int) skipped;
-            }
-            byte[] data = new byte[length];
-            while (position < offset + length) {
-                int count = stream.read(data, position - offset, offset + length - position);
-                if (count < 1) throw new IOException();
-                position += count;
-            }
-            call.resolve(new JSObject().put("base64", Base64.encodeToString(data, Base64.NO_WRAP)));
-        } catch (IOException | RuntimeException error) {
-            closeStream();
-            call.reject(INVALID);
-        }
+        });
+    }
+
+    private void complete(PluginCall call, String bytes) {
+        if (reading != call) return;
+        reading = null;
+        if (bytes == null) call.reject(INVALID);
+        else call.resolve(new JSObject().put("base64", bytes));
     }
 
     @PluginMethod
@@ -111,23 +119,26 @@ public class OfflineLibraryPlugin extends Plugin {
         call.resolve();
     }
 
-    private void closeStream() {
-        if (stream != null) {
-            try {
-                stream.close();
-            } catch (IOException ignored) {
-                // A provider may already have closed the stream.
-            }
+    private void release() {
+        if (reading != null) reading.reject("Import canceled.");
+        reading = null;
+        if (reads != null) reads.shutdownNow();
+        reads = null;
+        LibraryStream old = stream;
+        CancellationSignal signal = opening;
+        if (old != null) {
+            new Thread(() -> {
+                try (old) {
+                    signal.cancel();
+                } catch (IOException | RuntimeException ignored) {
+                    // A provider may already have closed the stream.
+                }
+            }, "CopticLibraryClose").start();
         }
         stream = null;
-        position = 0;
-    }
-
-    private void release() {
-        closeStream();
+        opening = null;
         id = null;
         name = null;
-        document = null;
         size = 0;
     }
 

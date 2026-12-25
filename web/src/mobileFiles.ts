@@ -58,6 +58,22 @@ export async function releaseOffer(offer: LibraryOffer, reader: Reader = library
   await reader.finish({ id: offer.id }).catch(() => {})
 }
 
+// A cloud document provider can stall even after the user taps Cancel.
+// Drain late bridge replies without tying the next import to their arrival.
+async function untilCanceled<T>(pending: Promise<T>, signal: AbortSignal) {
+  let stop!: () => void
+  const canceled = new Promise<never>((_, reject) => {
+    stop = () => reject(signal.reason ?? new DOMException('Canceled', 'AbortError'))
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+  })
+  try {
+    return await Promise.race([pending, canceled])
+  } finally {
+    signal.removeEventListener('abort', stop)
+  }
+}
+
 // Copy one bounded part across the native bridge at a time. The native
 // plugin holds a read-only snapshot and supplies no path to the WebView.
 // The normal worker will verify the archive before the old index is replaced.
@@ -74,7 +90,7 @@ export async function openedLibrary(
     for (let offset = 0; offset < size;) {
       signal.throwIfAborted()
       const length = Math.min(512 * 1024, size - offset)
-      const { base64 } = await reader.read({ id, offset, length })
+      const { base64 } = await untilCanceled(reader.read({ id, offset, length }), signal)
       signal.throwIfAborted()
       if (typeof base64 !== 'string' || base64.length !== 4 * Math.ceil(length / 3)) throw Error()
       const raw = atob(base64)
@@ -90,7 +106,8 @@ export async function openedLibrary(
     signal.throwIfAborted()
     throw Error('Could not open the library. Try importing it from Files.')
   } finally {
-    await releaseOffer(offer, reader)
+    const released = releaseOffer(offer, reader)
+    if (!signal.aborted) await untilCanceled(released, signal)
   }
 }
 

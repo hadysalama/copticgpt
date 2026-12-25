@@ -50,6 +50,7 @@ function installBridge({ platform, size }) {
     failures: [],
     availability: 'disabled',
     holdImport: false,
+    cancelNextSave: false,
     offer(id) {
       pending = id
       for (const h of handlers.values()) if (h.event === 'available') h.callback({})
@@ -212,6 +213,10 @@ function installBridge({ platform, size }) {
         case 'CopticLiteRT.unload':
           return
         case 'CopticFiles.saveFile':
+          if (state.cancelNextSave) {
+            state.cancelNextSave = false
+            return { saved: false }
+          }
           state.saves.push(options)
           return { saved: true }
         default:
@@ -330,11 +335,12 @@ async function test(platform, origin) {
     await button('Replace my offline library', offer).click()
     await page.waitForFunction(() => window.qaBridge.reads.length === 3)
     await button('Cancel library import', books).click()
-    await page.evaluate(() => window.qaBridge.releaseRead())
     await books.getByText('Import canceled.').waitFor()
     const partial = [...complete, { id: 'aborted', offset: 0, length: limit }]
     await checkReads(partial, ['initial', 'declined', 'aborted'])
     await offerAgain('truncated')
+    // A canceled provider reply must not release or invalidate the new offer.
+    await page.evaluate(() => window.qaBridge.releaseRead())
     await button('Replace my offline library', offer).click()
     await books.getByText(/Could not open the library/).waitFor()
     const attempts = [...partial, { id: 'truncated', offset: 0, length: limit }]
@@ -448,6 +454,28 @@ async function test(platform, origin) {
       xml.includes('Local answer confirmed.') &&
         !/suppressed-marker|late-reply-marker|private-test-gemma/.test(xml),
     )
+    await settings()
+    await button('How to use CopticGPT inside ChatGPT & Claude', dialog).click()
+    await button('Claude', dialog).click()
+    await page.evaluate(() => {
+      window.qaBridge.cancelNextSave = true
+    })
+    const saveSkill = button('Download CopticGPT ZIP', dialog)
+    await saveSkill.click()
+    await dialog.getByText('CopticGPT ZIP save canceled.', { exact: true }).waitFor()
+    await saveSkill.click()
+    await dialog.getByText('CopticGPT ZIP saved.', { exact: true }).waitFor()
+    const archives = await page.evaluate(() =>
+      window.qaBridge.saves.filter((item) => item.name.endsWith('.zip')),
+    )
+    assert.equal(archives.length, 1)
+    assert.equal(archives[0].name, 'copticgpt.zip')
+    assert.equal(archives[0].mimeType, 'application/zip')
+    const archive = await zip.loadAsync(archives[0].base64, { base64: true, checkCRC32: true })
+    assert(Object.keys(archive.files).some((name) => name.endsWith('SKILL.md')))
+    await close()
+    await assertClean()
+    console.log(platform, 'ZIP save cancellation, retry and native archive verified')
     await send('mock-request another question')
     await page.locator('article .prose').nth(1).waitFor()
     await assertClean()

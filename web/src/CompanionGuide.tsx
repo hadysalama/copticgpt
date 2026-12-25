@@ -65,15 +65,15 @@ function CopyExample({ label, text, command = false }: { label: string; text: st
 }
 
 function DownloadSkill({ skill }: { skill: Companion }) {
-  const [status, setStatus] = useState<'ready' | 'busy' | 'failed'>('ready')
+  const [status, setStatus] = useState<'ready' | 'busy' | 'failed' | 'saved' | 'canceled'>('ready')
 
   async function download() {
     setStatus('busy')
     try {
       const data = await skillArchive(skill.id)
       if (native) {
-        await saveMobileFile(skill.id + '.zip', data)
-        setStatus('ready')
+        const saved = await saveMobileFile(skill.id + '.zip', data)
+        setStatus(saved ? 'saved' : 'canceled')
         return
       }
       const url = URL.createObjectURL(data)
@@ -101,6 +101,8 @@ function DownloadSkill({ skill }: { skill: Companion }) {
       <span role="status">
         {status === 'failed' ? 'Retry ' : ''}
         {skill.name} ZIP
+        {status === 'saved' && ' saved.'}
+        {status === 'canceled' && ' save canceled.'}
       </span>
     </button>
   )

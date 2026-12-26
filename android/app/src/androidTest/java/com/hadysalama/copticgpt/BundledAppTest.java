@@ -8,6 +8,9 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
 import android.os.Build;
 import androidx.lifecycle.Lifecycle;
@@ -26,6 +29,25 @@ import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public class BundledAppTest {
+    @Test
+    public void hasCopticLauncherArtworkForThisAndroidVersion() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Drawable icon = context.getDrawable(R.mipmap.ic_launcher);
+        assertNotNull(icon);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            assertTrue(icon instanceof LayerDrawable);
+            assertEquals(2, ((LayerDrawable) icon).getNumberOfLayers());
+            return;
+        }
+        assertTrue(icon instanceof AdaptiveIconDrawable);
+        AdaptiveIconDrawable adaptive = (AdaptiveIconDrawable) icon;
+        assertNotNull(adaptive.getBackground());
+        assertNotNull(adaptive.getForeground());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            assertNotNull(adaptive.getMonochrome());
+        }
+    }
+
     @Test
     public void shipsOfflineStudyAssets() throws IOException {
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();

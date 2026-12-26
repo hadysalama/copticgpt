@@ -3,6 +3,7 @@ package com.hadysalama.copticgpt;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -10,6 +11,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        SplashScreen.installSplashScreen(this);
         // Keep file URIs out of Capacitor's launch URL and appUrlOpen events.
         Intent launch = getIntent();
         boolean library = isLibraryIntent(launch);

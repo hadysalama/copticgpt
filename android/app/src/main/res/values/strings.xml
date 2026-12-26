@@ -2,6 +2,4 @@
 <resources>
     <string name="app_name">CopticGPT</string>
     <string name="title_activity_main">CopticGPT</string>
-    <string name="package_name">com.hadysalama.copticgpt</string>
-    <string name="custom_url_scheme">com.hadysalama.copticgpt</string>
 </resources>

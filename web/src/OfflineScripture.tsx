@@ -176,32 +176,29 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
       }
       let results: BibleVerse[] = []
       let notice = ''
-      if (task === 'parallel') {
-        const parallel = await compareBible(term, pair.languages)
-        results = parallel.verses
-        notice = parallel.notice
-      } else if (task === 'words') {
+      if (task === 'words') {
         results = await searchBible(term, language, 21)
         if (results.length > 20) {
           results = results.slice(0, 20)
           notice = 'First 20 matches. Add another word to narrow your search.'
         }
-      } else results = await lookupBible(term, language)
+      } else {
+        const reading = await compareBible(term, task === 'parallel' ? pair.languages : [language])
+        results = reading.verses
+        notice = reading.notice
+      }
       if (ticket.current !== token) return
       if (!results.length) {
         setStatus(
-          task === 'words'
-            ? 'No matching verses. Try fewer words.'
-            : task === 'passage' && language === 'cop'
-              ? 'This Coptic edition contains the New Testament only. Check the reference or try “John 1:1”.'
-              : 'Check the book, chapter and verse. Try “John 1:1–5” or “Psalm 23”.',
+          notice ||
+            (task === 'words'
+              ? 'No matching verses. Try fewer words.'
+              : 'Check the book, chapter and verse. Try “John 1:1–5” or “Psalm 23”.'),
         )
         return
       }
       setVerses(results)
-      const answer = scriptureTurn(question, results)
-      if (notice) answer.answer += '\n\n' + notice
-      setTurn(answer)
+      setTurn(scriptureTurn(question, results, notice))
       setStatus(notice)
     } catch {
       if (ticket.current === token)

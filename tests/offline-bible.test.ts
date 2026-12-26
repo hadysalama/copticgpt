@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 import { after, test } from 'node:test'
+import { gunzipSync } from 'node:zlib'
 import { bibleBooks, compareBible, lookupBible, searchBible } from '../web/src/offlineBible.ts'
 
 const originalFetch = globalThis.fetch
@@ -119,6 +120,70 @@ test('parallel readings keep gaps and overlapping chapter ends without dropping 
     oldTestament.verses.map((v) => v.language),
     ['en', 'ar'],
   )
+})
+
+test('a short Coptic chapter keeps its own available verses and never fills gaps with another text', async () => {
+  for (const [ref, included] of [
+    ['Acts 19:40–41', [40]],
+    ['Romans 14:22-26', [22, 23]],
+    ['2 Cor 13:13-14', [13]],
+    ['1 Timothy 6:21–22', [21]],
+    ['Acts 24:6–8', [6, 8]],
+  ] as const) {
+    const { verses, notice } = await compareBible(ref, ['cop'])
+    assert.deepEqual(
+      verses.map((v) => v.verse),
+      included,
+      ref,
+    )
+    assert(
+      verses.every((v) => v.language === 'cop'),
+      ref,
+    )
+    assert.match(notice, /missing/, ref)
+  }
+  assert.deepEqual(await compareBible('John 1:1–999', ['cop']), { verses: [], notice: '' })
+  const absent = await compareBible('Acts 24:7', ['cop'])
+  assert.equal(absent.verses.length, 0)
+  assert.match(absent.notice, /verse number/)
+  assert.doesNotMatch(absent.notice, /New Testament only/)
+})
+
+test('all 260 parallel chapters preserve the original numbered rows in the three packs', async () => {
+  const languages = ['en', 'ar', 'cop'] as const
+  type RawBook = { code: string; chapters: (string | null)[][] }
+  const editions = await Promise.all(
+    languages.map(async (language) => {
+      const path = new URL('../web/public/bible/' + language + '.json.gz', import.meta.url)
+      const { books }: { books: RawBook[] } = JSON.parse(gunzipSync(await readFile(path)).toString())
+      return new Map(books.map((book) => [book.code, book.chapters]))
+    }),
+  )
+  let total = 0
+  let differences = 0
+  for (const [code, chapters] of editions[2]) {
+    for (const index of chapters.keys()) {
+      const ref = code + ' ' + (index + 1)
+      const originals = editions.map((books) => books.get(code)![index])
+      const expected = []
+      for (let v = 0; v < Math.max(...originals.map((rows) => rows.length)); v++) {
+        const filled = originals.filter((rows) => rows[v]).length
+        if (filled && filled !== languages.length) differences++
+        for (const [i, verses] of originals.entries()) {
+          if (verses[v]) expected.push([languages[i], v + 1, verses[v]])
+        }
+      }
+      const reading = await compareBible(ref, languages)
+      assert.deepEqual(
+        reading.verses.map((v) => [v.language, v.verse, v.text]),
+        expected,
+        ref,
+      )
+      total += expected.length
+    }
+  }
+  assert.equal(total, 23868)
+  assert.equal(differences, 15)
 })
 
 test('Arabic lookup accepts local and English aliases and both Arabic digit forms', async () => {

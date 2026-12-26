@@ -1,5 +1,6 @@
 import { modernSelection } from './commentary.ts'
 import { bundledRuntime } from './modelAssets.ts'
+import { normalizeBookNumbers } from './bookNumbers.ts'
 
 // The CCEL references may occur in a footnote. A page citation alone does
 // not imply that the writer expounded the verse or endorsed a particular view.
@@ -14,13 +15,11 @@ type Finder = { data: Index; aliases: Map<string, string> }
 let pending: Promise<Finder> | undefined
 
 function folded(value: string) {
-  return value
-    .normalize('NFKC')
+  return normalizeBookNumbers(value)
     .toLowerCase()
     .replace(/[\p{M}\p{Cf}ـ]+/gu, '')
     .replace(/[ٱأإآ]/g, 'ا')
     .replace(/ى/g, 'ي')
-    .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15))
     .replace(/\b(first|1st|i)\s+/g, '1 ')
     .replace(/\b(second|2nd|ii)\s+/g, '2 ')
     .replace(/\b(third|3rd|iii)\s+/g, '3 ')

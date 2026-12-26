@@ -3,6 +3,7 @@ import { gunzipSync } from 'node:zlib'
 import { normalize } from './terms.ts'
 import type { Passage } from './pinecone.ts'
 import { scriptureBooks } from './scripture.ts'
+import { normalizeBookNumbers } from '../web/src/bookNumbers.ts'
 
 // Keep different spellings of a book together without changing the text
 // shown in a source or the natural language used for the full-text query.
@@ -32,7 +33,7 @@ for (const book of [...scriptureBooks, ...additions]) {
 // "1 John" separate from "John" even when a user mixes languages or digits.
 const address = /(?<!\d)(\d{1,3})\s*[:.]\s*(\d{1,3})(?!\d)/gu
 export function parseVerse(question: string) {
-  const normalized = fold(question)
+  const normalized = fold(normalizeBookNumbers(question))
     .replace(/\b(first|1st|i)\s+/g, '1 ')
     .replace(/\b(second|2nd|ii)\s+/g, '2 ')
     .replace(/\b(third|3rd|iii)\s+/g, '3 ')
@@ -53,6 +54,7 @@ export function parseVerse(question: string) {
       if (!book) continue
       // An unrecognized ordinal must never turn into a Gospel lookup.
       if (i && /^\d+(?:st|nd|rd|th)?$/.test(words[i - 1]) && !/^\d/.test(book)) break
+      if (chapter > 1 && ['Obad', 'Phlm', '2John', '3John', 'Jude'].includes(book)) break
       return {
         key: [book, chapter, verse].join('.'),
         label: book.replace(/^(\d)/, '$1 ') + ' ' + chapter + ':' + verse,

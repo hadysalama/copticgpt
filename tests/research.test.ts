@@ -438,6 +438,11 @@ test('every offline title resolves to the same book online in English and Arabic
     '4 John 5:16',
     '٤ يوحنا ٥:١٦',
     'IV John 5:16',
+    'IV. John 5:16',
+    'Read 2. John 3:17 in Coptic',
+    'Read II. John 3:17 in Coptic',
+    'Read Ⅲ. John 3:17 in Coptic',
+    '٢. يوحنا ٣:١٧',
     '9 Cor 1:1',
     'كتاب ٧ طوبيا ١:١',
     'at 5:16',
@@ -447,5 +452,8 @@ test('every offline title resolves to the same book online in English and Arabic
   assert.equal(parseVerse('تفسير رِسَالَة يُوحَنَّا الثَّانية ۱：۳')?.key, '2John.1.3')
   assert.equal(parseVerse('تفسير سفر طوبيت ۴:۳')?.key, 'Tob.4.3')
   assert.equal(parseVerse('3 Macc 2:4')?.key, '3Macc.2.4')
+  assert.equal(parseVerse('Read I. John 5:16')?.key, '1John.5.16')
+  assert.equal(parseVerse('2. John 1:3')?.key, '2John.1.3')
+  assert.equal(parseVerse('Read II.John 1:3')?.key, '2John.1.3')
   assert.equal(parseVerse('1 John 5:16 and John 5:16')?.key, '1John.5.16')
 })

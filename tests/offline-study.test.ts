@@ -34,12 +34,26 @@ test('embedded Scripture references preserve the numbered epistle even after a p
     'Can I see 1 John 5:16?',
     'Please show me I John 5:16',
     'read 1 John 5:16',
+    'Read I. John 5:16',
+    'Read 1.John 5:16',
+    'Read Ⅰ. John 5.16',
   ]) {
     const { turn } = await studyRequest(question, false)
     assert.match(turn!.answer, /^1 John 5:16\n/)
   }
-  for (const term of ['4 John 5:16', 'explain 1 John 21:1', 'Second John 4:3', '1 John 5:38'])
-    assert.equal(await findReference(term, 'en'), undefined)
+  for (const term of [
+    '4 John 5:16',
+    'explain 1 John 21:1',
+    'Second John 4:3',
+    '1 John 5:38',
+    'Read 2. John 3:17',
+    'Read II. John 3:17',
+    'Read Ⅲ. John 3:17',
+    'Read ٢. يوحنا ٣:١٧',
+  ]) {
+    for (const language of ['en', 'cop', 'ar'] as const)
+      assert.equal(await findReference(term, language), undefined, term)
+  }
   const { turn } = await studyRequest('Read John 5 in Arabic', false)
   assert.match(turn!.answer, /يوحنا 5:1/)
 })
@@ -97,6 +111,37 @@ test('Coptic Scripture requests work without generation and never turn a missing
     assert.doesNotMatch(absent.turn!.answer, /In the beginning/)
     const tradition = await studyRequest('Coptic Orthodox commentary on 1 John 5:16', hasModel)
     assert.match(tradition.turn!.sources.at(-1)!, /World English/)
+  }
+})
+
+test('explicit translation requests and Arabic pairs preserve the editions the reader named', async () => {
+  for (const question of ['Coptic translation of Genesis 1:1', 'Show the Coptic version of Psalm 23:1']) {
+    const { turn } = await studyRequest(question, true)
+    assert.match(turn!.answer, /New Testament only/)
+    assert.equal(turn!.sources.length, 0)
+  }
+  for (const question of ['John 1:1 (Coptic)', 'Search the Bible for ⲧⲁⲣⲭⲏ ⲡⲓⲥⲁϫⲓ in Coptic']) {
+    const { turn } = await studyRequest(question, false)
+    assert.match(turn!.answer, /John 1:1 · Coptic\nϦⲈⲚ/)
+    assert.equal(turn!.sources.length, 1)
+  }
+  for (const question of ['اقرأ يوحنا ١:١ بالعربية والقبطية', 'اقرأ يوحنا ١ بالقبطية والعربية']) {
+    const { turn } = await studyRequest(question, true)
+    assert.equal(turn!.sources.length, 2)
+    assert.match(turn!.answer, /يوحنا 1:1/)
+    assert.match(turn!.answer, /John 1:1 · Coptic/)
+  }
+  const { turn } = await studyRequest('Read Acts 19:40-41 in Coptic', true)
+  assert.match(turn!.answer, /Acts 19:40 · Coptic/)
+  assert.doesNotMatch(turn!.answer, /Acts 19:41/)
+  assert.match(turn!.answer, /missing/)
+  assert.equal(turn!.sources.length, 1)
+  for (const input of ['Read II. John 3:17 in Coptic', 'Read 2. John 3:17', 'اقرأ ٣. يوحنا ٣:١٧']) {
+    const result = await studyRequest(input, true)
+    assert.equal(result.turn?.model, 'Bible', input)
+    assert.equal(result.turn?.sources.length, 0, input)
+    assert.equal(result.reading, undefined)
+    assert.match(result.turn!.answer, /Check the book|راجع اسم السفر/)
   }
 })
 

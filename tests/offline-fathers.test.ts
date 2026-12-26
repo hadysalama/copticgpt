@@ -24,10 +24,21 @@ test('offline references retry locally, share the pack and distinguish John from
   assert.equal(gospel[0].verse, 'John 5:16')
   assert.equal(letter[0].verse, '1 John 5:16')
   assert.equal(letter.length, 16)
-  for (const ref of ['First John 5:16', '1John.5.16', 'I Jn. 5:16', '١ يو ٥:١٦', 'يوحنا الأولى ٥:١٦']) {
+  for (const ref of [
+    'First John 5:16',
+    '1John.5.16',
+    'I Jn. 5:16',
+    'I. Jn. 5:16',
+    '١. يو ٥:١٦',
+    '١ يو ٥:١٦',
+    'يوحنا الأولى ٥:١٦',
+  ]) {
     assert.deepEqual(await offlineFathers(ref), letter, ref)
   }
-  assert.deepEqual(await offlineFathers('1 John 5:16–17'), [...letter, ...(await offlineFathers('1 John 5:17'))])
+  assert.deepEqual(await offlineFathers('1 John 5:16–17'), [
+    ...letter,
+    ...(await offlineFathers('1 John 5:17')),
+  ])
   assert.equal((await offlineFathers('Susanna 1:19'))[0].verse, 'Susanna 1:19')
   assert.ok((await offlineFathers('Psalm 23')).some((r) => r.verse === 'Psalms 23:1'))
   for (const ref of ['1 John 10:9', '1 John 5:17-16', 'John 3:0', '4 John 1:1', 'John 5:1-999', '']) {

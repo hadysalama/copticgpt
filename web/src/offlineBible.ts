@@ -1,4 +1,5 @@
 import { bundledRuntime } from './modelAssets.ts'
+import { normalizeBookNumbers } from './bookNumbers.ts'
 
 export const bibleEditions = {
   en: 'World English Bible (WEB)',
@@ -100,15 +101,19 @@ export async function lookupBible(reference: string, language: BibleLanguage = '
   return readVerses(reference, language, false)
 }
 
+function address(reference: string) {
+  if (reference.length > 180) return null
+  return /^(.+?)\s*(\d{1,3})(?:\s*[:.：]\s*(\d{1,3})(?:\s*[-–—−]\s*(\d{1,3}))?)?$/u.exec(
+    fold(normalizeBookNumbers(reference)).trim(),
+  )
+}
+
 async function readVerses(
   reference: string,
   language: BibleLanguage,
   allowOverlap: boolean,
 ): Promise<BibleVerse[]> {
-  if (reference.length > 180) return []
-  const match = /^(.+?)\s*(\d{1,3})(?:\s*[:.：]\s*(\d{1,3})(?:\s*[-–—−]\s*(\d{1,3}))?)?$/u.exec(
-    fold(reference).trim(),
-  )
+  const match = address(reference)
   if (!match) return []
   const { aliases } = await edition(language)
   let book = aliases.get(bookKey(match[1]))
@@ -135,23 +140,59 @@ export function verseLabel(verse: BibleVerse) {
   return verse.language === 'cop' ? verse.reference + ' · Coptic' : verse.reference
 }
 
-/** Keep publisher numbering, even when one edition skips a verse or ends a chapter earlier. */
-export async function compareBible(reference: string, languages: readonly BibleLanguage[]) {
+/** Return only the requested editions and keep gaps in the publisher's numbering. */
+export async function compareBible(
+  reference: string,
+  languages: readonly BibleLanguage[],
+  locale: 'en' | 'ar' = 'en',
+) {
+  const match = address(reference)
+  const empty = { verses: [] as BibleVerse[], notice: '' }
+  if (!match || !languages.length) return empty
   const unique = [...new Set(languages)]
   const rows = await Promise.all(unique.map((code) => lookupBible(reference, code)))
-  if (rows.every((group) => !group.length)) return { verses: [], notice: '' }
-  // A range must be valid in at least one edition before including partial overlaps.
+  if (rows.every((group) => !group.length)) {
+    // Check the range in other editions before allowing an overlap. Never
+    // put their text in the result or silently truncate an invalid request.
+    let valid = false
+    for (const other of ['en', 'ar', 'cop'] as const) {
+      if (!unique.includes(other) && (await lookupBible(reference, other)).length) {
+        valid = true
+        break
+      }
+    }
+    if (!valid) return empty
+  }
   for (const [i, group] of rows.entries()) {
     if (!group.length) rows[i] = await readVerses(reference, unique[i], true)
   }
   const verses = rows.flat().sort((left, right) => left.verse - right.verse)
-  const numbers = new Set(verses.map((v) => v.verse))
-  const notice =
-    unique.includes('cop') && !rows[unique.indexOf('cop')].length
-      ? 'No Coptic text is available for this reference. Bohairica contains the New Testament only.'
-      : rows.some((group) => group.length !== numbers.size)
-        ? 'Some verses are missing in one or more editions. Each edition keeps its own numbering.'
-        : ''
+  const count = match[4] ? Number(match[4]) - Number(match[3]) + 1 : new Set(verses.map((v) => v.verse)).size
+  let notice = ''
+  if (unique.includes('cop') && !rows[unique.indexOf('cop')].length) {
+    const inBook = (await edition('cop')).aliases.has(bookKey(match[1]))
+    if (inBook) {
+      notice =
+        locale === 'ar'
+          ? 'لا يوجد نص لهذا المرجع في الطبعة القبطية. راجع ترقيم الآيات في طبعة أخرى.'
+          : 'Bohairica has no text at this verse number. Check the numbering in another edition.'
+    } else {
+      notice =
+        locale === 'ar'
+          ? 'تشمل الطبعة القبطية العهد الجديد فقط.'
+          : 'Bohairica contains the New Testament only. Try another edition for this book.'
+    }
+  } else if (rows.some((group) => group.length !== count)) {
+    notice =
+      locale === 'ar'
+        ? 'بعض الآيات غير متاحة. احتفظنا بترقيم الآيات في كل طبعة.'
+        : 'Some verses are missing. Each edition keeps its own numbering.'
+  } else if (!verses.length) {
+    notice =
+      locale === 'ar'
+        ? 'هذا المرجع غير متاح في الطبعة المختارة.'
+        : 'This passage is unavailable in the selected edition.'
+  }
   return { verses, notice }
 }
 

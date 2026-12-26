@@ -10,7 +10,7 @@ The PWA includes three public domain editions. The compressed texts total 3,333,
 
 ## Use the reader
 
-Open **Offline tools** and choose **Read a passage**, **Find verses by keyword** or **Compare Bible editions**. Use English or Arabic book names for all three editions. The Coptic button in the study guides appears when the reading is available in Bohairica.
+Open **Offline tools** and choose **Read a passage**, **Search by word** or **Compare editions**. Use English or Arabic book names for all three editions. The Coptic button in the study guides appears when the reading is available in Bohairica.
 
 - Try “Read 1 John 5:16 in Coptic” or “Compare John 1:1 in English, Arabic and Coptic” in CopticGPT Offline.
 - Search for `ⲧⲁⲣⲭⲏ ⲡⲓⲥⲁϫⲓ` to find John 1:1. Uppercase letters and combining marks do not affect matching.

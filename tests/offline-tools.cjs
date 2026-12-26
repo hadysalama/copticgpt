@@ -71,9 +71,18 @@ async function main() {
             '.dialogContent,.offlineScripture,.calendarFields,.passageField,.verseList,.thread,.offlineCalendar,.studyCourse,.composer,.createDocument,.exportFormats',
           ),
         ]
+        const wrapped = [...container.querySelectorAll('.passageField button, .editionChoice button')]
+          .filter((el) => {
+            const label = document.createRange()
+            label.selectNodeContents(el)
+            const lines = [...label.getClientRects()].map((rect) => Math.round(rect.top))
+            return new Set(lines).size > 1 || (el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+          })
+          .map((el) => 'Wrapped or clipped label ' + el.textContent)
         return candidates
           .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 2)
           .map((el) => (el.className || el.tagName) + ' ' + el.scrollWidth + '/' + el.clientWidth)
+          .concat(wrapped)
       })
       if (problems.length) {
         console.log('Horizontal overflow', label, problems)
@@ -87,7 +96,9 @@ async function main() {
       const name = (await caches.keys()).find((n) => /^coptic-[0-9a-f]{16}$/.test(n))
       return (await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname)
     })
-    for (const file of ['en', 'ar', 'fathers']) assert(cached.includes('/bible/' + file + '.json.gz'))
+    for (const file of ['en', 'ar', 'cop', 'fathers']) assert(cached.includes('/bible/' + file + '.json.gz'))
+    assert(cached.includes('/fonts/NotoSansCoptic-Regular.ttf'))
+    assert(cached.includes('/fonts/OFL.txt'))
     for (let i = 0; i < 8; i++) assert(cached.includes('/bible/early-' + i + '.json.gz'))
     assert(cached.some((path) => path.includes('earlySearch.worker')))
     assert(cached.some((path) => path.includes('document.worker')))
@@ -194,6 +205,7 @@ async function main() {
     await verses.locator('p[lang=ar][dir=rtl]').waitFor()
     assert.equal(await verses.locator('strong').textContent(), '1 يوحنا 5:16')
     await tool.selectOption('words')
+    await checkWidth('keyword search')
     const words = scripture.getByLabel('Bible keywords')
     await words.fill('أحب الله العالم')
     await button('Search', scripture).click()
@@ -226,7 +238,7 @@ async function main() {
     ])
     await checkWidth('parallel')
     const compare = scripture.getByLabel('Editions to compare')
-    await compare.selectOption({ label: 'English, Arabic and Coptic' })
+    await compare.selectOption({ label: 'All three editions' })
     await button('Read', scripture).click()
     await verses.locator('strong').nth(5).waitFor()
     assert.deepEqual(await verses.locator('p').evaluateAll((nodes) => nodes.map((n) => n.lang)), [
@@ -239,6 +251,8 @@ async function main() {
     ])
     assert.match(await verses.locator('p[lang=cop]').first().textContent(), /ⲈϢⲰⲠ/)
     assert.equal(await verses.locator('strong').nth(5).textContent(), '1 John 5:17 · Coptic')
+    await verses.focus()
+    assert.equal(await verses.getAttribute('aria-label'), 'Bible verses')
     await checkWidth('three editions')
     console.log('English, Arabic and Bohairic Coptic references, word searches and parallel readings passed')
     await openInChat.click()

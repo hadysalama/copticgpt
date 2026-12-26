@@ -185,7 +185,7 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
           </li>
         </ol>
         <p>
-          In <strong>Offline tools</strong>, choose <strong>Compare Bible editions</strong> to read a New
+          In <strong>Offline tools</strong>, choose <strong>Compare editions</strong> to read a New
           Testament passage in English, Arabic and Bohairic Coptic. Try “Read 1 John 5:16 in Coptic” or search
           for <span lang="cop">ⲠⲒⲤⲀϪⲒ</span>. The Coptic text comes from Bohairica 1.2.
         </p>

@@ -151,7 +151,7 @@ export async function compareBible(reference: string, languages: readonly BibleL
       ? 'No Coptic text is available for this reference. Bohairica contains the New Testament only.'
       : rows.some((group) => group.length !== numbers.size)
         ? 'Some verses are missing in one or more editions. Each edition keeps its own numbering.'
-        : 'Matched by chapter and verse number. Verse divisions can differ between editions.'
+        : ''
   return { verses, notice }
 }
 

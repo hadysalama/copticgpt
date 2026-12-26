@@ -16,10 +16,10 @@ import './offline-tools.css'
 
 function VerseList({ verses, practice = false }: { verses: BibleVerse[]; practice?: boolean }) {
   return (
-    <div className="verseList">
+    <div className="verseList" role="region" aria-label="Bible verses" tabIndex={0}>
       {verses.map((v) => (
         <p key={v.language + v.reference} lang={v.language} dir={v.language === 'ar' ? 'rtl' : 'ltr'}>
-          <strong>{verseLabel(v)}</strong>
+          <strong lang={v.language === 'ar' ? 'ar' : 'en'}>{verseLabel(v)}</strong>
           {practice
             ? v.text.replace(/[\p{L}\p{M}]+/gu, (word: string, pos: number) =>
                 word.length >= 4 && pos % 3 !== 1 ? '____' : word,
@@ -108,9 +108,9 @@ function Reading({ reference }: { reference: string }) {
 type Task = 'passage' | 'words' | 'parallel' | 'fathers'
 const tasks: Record<Task, string> = {
   passage: 'Read a passage',
-  words: 'Find verses by keyword',
-  parallel: 'Compare Bible editions',
-  fathers: 'Look up Church Fathers',
+  words: 'Search by word',
+  parallel: 'Compare editions',
+  fathers: 'Church Fathers',
 }
 const comparisons = [
   { label: 'English and Arabic', languages: ['en', 'ar'] },
@@ -131,6 +131,15 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
   const [verses, setVerses] = useState<BibleVerse[]>([])
   const [practice, setPractice] = useState(false)
   const ticket = useRef(0)
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!turn) return
+    const results = section.current?.querySelector<HTMLElement>('.verseList')
+    if (results) {
+      results.scrollTop = 0
+      results.scrollIntoView({ block: 'nearest' })
+    }
+  }, [turn])
   const term = (task === 'words' ? words : reference).trim()
   function clear() {
     ticket.current++
@@ -202,7 +211,7 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
     }
   }
   return (
-    <section className="offlineScripture" aria-label="Bible and Church Fathers">
+    <section className="offlineScripture" aria-label="Bible and Church Fathers" ref={section}>
       <h3>
         <BookOpen /> Bible and Church Fathers
       </h3>
@@ -238,7 +247,7 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
           >
             {comparisons.map((option, i) => (
               <option key={option.label} value={i}>
-                {option.label}
+                {option.languages.length === 3 ? 'All three editions' : option.label.replace(' and ', ' + ')}
               </option>
             ))}
           </select>
@@ -269,7 +278,7 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
                   ? 'سلام'
                   : language === 'cop'
                     ? 'ⲠⲒⲤⲀϪⲒ'
-                    : 'love one another'
+                    : 'love'
                 : '1 John 5:16'
             }
           />
@@ -291,7 +300,7 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
           {verses.length > 0 ? (
             <VerseList verses={verses} practice={practice} />
           ) : (
-            <div className="verseList">
+            <div className="verseList" role="region" aria-label="Church Father references" tabIndex={0}>
               <p dir="auto" style={{ whiteSpace: 'pre-wrap' }}>
                 {turn.answer}
               </p>

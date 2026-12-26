@@ -80,6 +80,7 @@
   font-size: 1rem;
 }
 .editionChoice {
+  flex-wrap: wrap;
   background: var(--shade);
   border-radius: 12px;
   padding: 3px;
@@ -87,9 +88,9 @@
 }
 .editionChoice button {
   min-height: 44px;
-  min-width: 0;
+  min-width: max-content;
   padding: 2px;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   border-radius: 10px;
   flex: 1;
   font-weight: 500;
@@ -99,7 +100,12 @@
   box-shadow: 0 1px 2px #17284122;
   color: var(--accent);
 }
+.passageField input {
+  flex: 1 1 0;
+}
 .passageField button {
+  flex: none;
+  white-space: nowrap;
   background: var(--accent);
   color: var(--paper);
   padding: 0 14px;
@@ -125,6 +131,12 @@
   max-height: min(45dvh, 410px);
   overflow: auto;
   scrollbar-width: thin;
+  scroll-margin-block: 5rem 0.75rem;
+}
+.verseList:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 .verseList strong {
   display: block;

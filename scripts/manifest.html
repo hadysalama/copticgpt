@@ -75,6 +75,14 @@ const sections=[
  ['Coptic Reader','Gaps appear first. Sunday Midnight Praises is the only direct extract. Other editions and related books may differ.',2,-1],
  ['Outside audit','These inventory rows fall outside this verification. They contribute nothing to the verified totals. A gap means a specific edition could not be verified.',1,3],
 ]
+if(tables.Offline){
+ const rows=tables.Offline[1]
+ const extra=rows.filter(r=>r[1]==='Offline only').length
+ const total=i=>num(rows.reduce((sum,row)=>sum+row[i],0))
+ const caption=num(rows.length)+' offline titles'
+ const note=caption+' include '+num(extra)+' offline-only editions. The offline copy contains '+total(3)+' passages in '+total(4)+' records. Only the hosted titles count toward the Pinecone totals above.'
+ sections.push(['Offline · '+num(rows.length),note,1,2])
+}
 let current=0
 function show(){
  const [head,rows]=Object.values(tables)[current]

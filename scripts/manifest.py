@@ -1,9 +1,13 @@
 """Publish private, text-free reports from the last matching Pinecone ID check."""
+import argparse
 import csv
+import hashlib
 import json
 import os
 import re
+import sqlite3
 import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from textwrap import wrap
 
@@ -126,6 +130,7 @@ COMPARISON = ["Malaty EN", "Malaty AR", "Fekry AR", "Lamei AR", "ECF EN"]
 BIBLE_COLUMNS = ["Book", *COMPARISON, "Notes"]
 COVERAGE_COLUMNS = ["Heading", "Item", "Coverage", "Verified sources", "Scope and limitations"]
 OUTSIDE_COLUMNS = ["Title", "Status", "Collection", "Language", "Source", "Extent", "Notes"]
+OFFLINE_COLUMNS = ["Title", "Availability", "Shelf", "Passages", "Records", "Locations"]
 GROUP_ORDER = [
     "No service verified", "No book verified", "Related material", "Partial",
     "Within a book", "Other edition", "Other editions", "Navigation",
@@ -196,6 +201,55 @@ def verified_sources():
     return receipt, sources, outside
 
 
+def offline_titles(store, sources):
+    """Match the read-only desktop catalog to the receipt without selecting book text."""
+    home = store.resolve(strict=True)
+    file = home / "library.sqlite"
+    if (not home.is_dir() or home.stat().st_mode & 0o077 or file.is_symlink() or
+            not file.is_file() or (hasattr(os, "getuid") and home.stat().st_uid != os.getuid())):
+        raise ValueError("Choose the private directory containing the offline snapshot.")
+    cloud = {s["title"]: s for s in sources}
+    seen, counts, passages, places = set(), Counter(), Counter(), {}
+    fingerprint = hashlib.sha256()
+    with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("BEGIN")
+        header = db.execute("SELECT format,titles,records,passages,digest FROM snapshot").fetchall()
+        for seq, key, title, raw in db.execute("SELECT seq,id,title,locations FROM docs ORDER BY seq"):
+            loc = json.loads(raw)
+            if (seq != len(seen) + 1 or not isinstance(key, str) or not key or key in seen or
+                    not isinstance(title, str) or not title.strip() or len(title) > 450 or
+                    not isinstance(loc, list) or not 1 <= len(loc) <= 5 or
+                    not all(isinstance(label, str) and label for label in loc)):
+                raise ValueError("Invalid offline group metadata.")
+            if title in cloud:
+                groups = cloud[title]["groups"]
+                i = counts[title]
+                if i >= len(groups) or groups[i] != {"id": key, "locations": loc}:
+                    raise ValueError("Offline record or location differs from the Pinecone receipt.")
+            seen.add(key)
+            fingerprint.update((key + "\n").encode())
+            counts[title] += 1
+            passages[title] += len(loc)
+            places.setdefault(title, set()).update(loc)
+    if not counts or header != [("epignosis-library-v1", len(counts), len(seen),
+                                  sum(passages.values()), fingerprint.hexdigest())]:
+        raise ValueError("Offline totals or fingerprint changed.")
+    if any(counts[s["title"]] != s["records"] for s in sources):
+        raise ValueError("The offline snapshot does not include every verified group.")
+    private = set(counts) - cloud.keys()
+    if private:
+        supplements = json.loads((ROOT / "offline-additions.json").read_text(encoding="utf-8"))
+        if len(supplements) != len(private) or {e["title"] for e in supplements} != private:
+            raise ValueError("Unexpected private titles. Check the offline additions manifest.")
+    rows = []
+    for name in [*sorted(private, key=str.casefold), *cloud]:
+        location = "Offline only" if name in private else "Pinecone and offline"
+        shelf = cloud[name]["shelf"] if name in cloud else "Private editions"
+        rows.append([name, location, shelf, passages[name], counts[name], len(places[name])])
+    return rows
+
+
 def commentary(sources):
     hits = {b: Counter() for b in BIBLE}
     by_author = {(TADROS,"English"): 0, (TADROS,"Arabic"): 1, (FEKRY,"Arabic"): 2,
@@ -242,7 +296,7 @@ def summarize(sources, key):
                sum(r["records"] for r in matches)]
 
 
-def workbook(path, audit, sources, outside, books, coverage, timestamp):
+def workbook(path, audit, sources, outside, books, coverage, timestamp, offline=None):
     wb = xlsxwriter.Workbook(str(path), {"strings_to_urls": False, "strings_to_formulas": False})
     wb.set_properties({"title": "Epignosis library manifest", "author": "Epignosis"})
     def fmt(bg, fg=TEXT, size=11, bold=False, **kw):
@@ -321,6 +375,22 @@ def workbook(path, audit, sources, outside, books, coverage, timestamp):
     summary.write_url(6,4,COPTIC_READER,link,"Coptic Reader headings ↗")
     summary.set_row(6,27)
     row = 8
+    if offline:
+        summary.write_row(row, 0, ["Library", "Sources", "Passages", "Records"], head)
+        summary.merge_range(row, 4, row, 5, "Availability", head)
+        summary.set_row(row, 25)
+        row += 1
+        for caption, subset, note in [
+            ("Full offline library", offline, "Includes all hosted titles"),
+            ("Offline only", [r for r in offline if r[1] == "Offline only"], "Excluded from Pinecone"),
+        ]:
+            summary.write_url(row, 0, "internal:'Offline'!A1", link, caption)
+            totals = [len(subset), sum(r[3] for r in subset), sum(r[4] for r in subset)]
+            summary.write_row(row, 1, totals, body[row%2, "n"])
+            summary.merge_range(row, 4, row, 5, note, small)
+            summary.set_row(row, 24)
+            row += 1
+        row += 1
     for group,caption in [("shelf","Shelf"), ("language","Language")]:
         summary.write_row(row,0,[caption, "Sources", "Passages", "Records"],head)
         summary.merge_range(row,4,row,5,"Share of records",head)
@@ -358,6 +428,10 @@ def workbook(path, audit, sources, outside, books, coverage, timestamp):
           "Inventory only. Excluded from all verified counts. Prepared titles may be awaiting the next ID check. Gaps refer to a missing edition.",
           OUTSIDE_COLUMNS,[[item[k] for k in OUTSIDE_COLUMNS] for item in outside],
           [54,18,27,21,35,18,53],lambda i,v:i==1)
+    if offline:
+        table("Offline", "Private offline library",
+              "The offline copy includes the hosted sources. Filter Availability to see the additional personal editions. These count only toward the offline totals.",
+              OFFLINE_COLUMNS, offline, [67, 29, 37, 16, 16, 16])
     wb.close()
 
 
@@ -375,7 +449,12 @@ def write_csv(path, columns, rows):
 
 def main():
     os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline-store", type=Path, help="Compare a private library.sqlite snapshot with the hosted receipt")
+    args = parser.parse_args()
     audit, sources, outside = verified_sources()
+    offline = offline_titles(args.offline_store, sources) if args.offline_store else None
+    output = ROOT / "manifest-offline" if offline else OUT
     timestamp = datetime.fromisoformat(audit["verifiedAt"].replace("Z","+00:00")).astimezone(
         timezone.utc).strftime("%d %b %Y  %H:%M:%S UTC")
     books, coverage = commentary(sources), reader_coverage(sources)
@@ -389,27 +468,33 @@ def main():
         "Coptic Reader": [COVERAGE_COLUMNS, coverage],
         "Outside audit": [OUTSIDE_COLUMNS, extra],
     }
-    OUT.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.TemporaryDirectory(dir=OUT) as tmp:
+    if offline:
+        tables["Offline"] = [OFFLINE_COLUMNS, offline]
+    output.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
         folder = Path(tmp)
-        workbook(folder / "Library.xlsx", audit, sources, outside, books, coverage, timestamp)
+        workbook(folder / "Library.xlsx", audit, sources, outside, books, coverage, timestamp, offline)
         for name,(headers,rows) in tables.items():
             write_csv(folder/(name+".csv"), headers, rows)
         data = dict(audit=audit, entries=sources, readerHeadings=COPTIC_READER,
                     readerCoverage=[dict(zip(COVERAGE_COLUMNS,row)) for row in coverage],
                     commentary=[dict(zip(BIBLE_COLUMNS,row)) for row in books],outsideAudit=outside)
+        if offline:
+            data["offline"] = [dict(zip(OFFLINE_COLUMNS, row)) for row in offline]
         (folder / "Library.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",",":")), encoding="utf-8")
         compact = json.dumps(dict(audit=audit,timestamp=timestamp,tables=tables), ensure_ascii=False).replace("<",r"\u003c")
         page = Path(__file__).with_suffix(".html").read_text(encoding="utf-8").replace("__METADATA__",compact)
         (folder / "Library.html").write_text(page, encoding="utf-8")
         for path in folder.iterdir():
             path.chmod(0o600)
-            path.replace(OUT / path.name)
+            path.replace(output / path.name)
     print(f"{timestamp} · {len(sources):,} verified sources · {audit['passages']:,} passages · {audit['remote']:,} records")
     print("Outside audit", dict(Counter(r["Status"] for r in outside)))
     print("Language totals", dict(Counter(s["language"] for s in sources)))
     print("Books with title matches", {k:sum(row[i]>0 for row in books) for i,k in enumerate(COMPARISON,1)})
     print("Coptic Reader", dict(Counter(row[2] for row in coverage)))
+    if offline:
+        print("Offline", dict(Counter(row[1] for row in offline)))
 
 
 if __name__ == "__main__":

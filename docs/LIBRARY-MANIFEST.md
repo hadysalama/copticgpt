@@ -20,6 +20,12 @@ The reports describe the last successful Pinecone ID audit, with its time in UTC
 - **Extent** comes from the catalog. Page labels may follow PDF pagination or a source edition. Check quotations, particularly OCR text, against the original.
 - **Outside audit** lists every inventory title absent from the receipt, including queued scans, alternate editions, duplicates, missing editions and recently prepared sources. These rows are excluded from the verified counts. Their status reflects the inventory at report generation.
 
+### Compare with a private offline library
+
+Run `python3 -B scripts/manifest.py --offline-store "$STORE"` with the [desktop snapshot](OFFLINE-CHROMA.md) directory. The command writes a separate report under `.local/manifest-offline/`. Select **Offline** in the workbook or searchable HTML and filter **Availability** by **Offline only** to find personal editions. The offline total already includes the hosted titles.
+
+The comparison reads group metadata from `library.sqlite` in read-only mode. It checks the snapshot fingerprint, totals and each hosted record ID and location against the receipt. Additional titles must match `.local/offline-additions.json`. This comparison does not verify the Chroma vectors or the mobile download. Use the separate verification commands in the offline guide for those checks.
+
 ### Commentary and worship
 
 The 73-book list is a comparison aid. The columns count individually identifiable titles for each author and language. A combined commentary on the three letters of John contributes one match to each letter. Fr. Antonios Fekry’s four Gospel volumes remain searchable under their collective titles. The inventory does not establish a one-to-one mapping between each volume and an evangelist. **ECF** includes early Christian commentaries, expositions, sermons and identified fragments. Zero indicates that no title was mapped to that individual book.

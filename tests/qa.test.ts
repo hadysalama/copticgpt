@@ -5,7 +5,7 @@ import { qaBatch } from '../epignosis/qa.ts'
 import { appStage } from '../epignosis/diagnostics.ts'
 import { research } from '../epignosis/research.ts'
 import { FreeQuota } from '../epignosis/availability.ts'
-import { reading } from '../epignosis/reading.ts'
+import { reading, readyGuide } from '../epignosis/reading.ts'
 import { recommendedModel } from '../epignosis/models.ts'
 
 test('telemetry only accepts fixed categories, coarse measurements and ephemeral session codes', () => {
@@ -80,6 +80,18 @@ test('a shared free quota stops model retries without stopping reference lookup'
   assert.equal(calls, 1)
   assert.deepEqual(issues, ['provider_quota', 'provider_quota'])
 })
+test('only exact reviewed readings can be offered while an answer is pending', () => {
+  const all = readyGuide('Can you pull all commentary on 1 John 5:16?')
+  assert.equal(all?.sources.length, 7)
+  assert.equal(all?.links?.length, 7)
+  assert.match(all!.answer, /Clement/)
+  assert.match(readyGuide('ECF commentary on 1 John 5:16', 'ar')!.answer, /أمبروسيوس/)
+  assert.equal(readyGuide('ECF commentary on 1 John 5:16', 'fr'), undefined)
+  assert.equal(readyGuide('ECF commentary on John 5:16'), undefined)
+  assert.equal(readyGuide('ECF commentary on 1 John 5:17'), undefined)
+  assert.equal(readyGuide('Tell me about confession'), undefined)
+})
+
 test('fallback study guides distinguish numbered letters, include primary links and label coverage', () => {
   const guide = reading('Can you pull all commentary on 1 John 5:16?', [], false)
   assert(guide?.kind === 'Guide')

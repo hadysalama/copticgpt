@@ -495,15 +495,22 @@ export function RequestReference({ id, dev = false }: { id: string; dev?: boolea
 export function ResearchProgress({
   steps,
   evidence,
+  guide,
+  keepGuide,
   dev = false,
 }: {
   steps: string[]
   evidence?: Turn
+  guide?: Turn
+  keepGuide?: () => void
   dev?: boolean
 }) {
   const [elapsed, setElapsed] = useState(0)
   const card = useRef<HTMLDivElement>(null)
   const latest = steps.at(-1) ?? 'Reading your question'
+  const arabic = guide && /\p{Script=Arabic}/u.test(guide.answer)
+  const paragraphs = guide?.answer.split(/\n\s*\n/).filter(Boolean) ?? []
+  const firstNoteIndex = Math.max(0, paragraphs.findIndex((item) => /\[1\]/.test(item)))
   const active = dev
     ? latest
     : /commentar|patristic|Fathers|Catena/.test(latest)
@@ -523,10 +530,16 @@ export function ResearchProgress({
   useEffect(() => {
     const el = card.current
     const scroll = el?.closest('.scroll')
-    if (el && scroll && el.getBoundingClientRect().top < scroll.getBoundingClientRect().bottom) {
+    if (
+      el &&
+      scroll &&
+      !el.querySelector('details[open]') &&
+      el.getBoundingClientRect().top < scroll.getBoundingClientRect().bottom
+    ) {
+      if (el.offsetHeight > scroll.clientHeight) return
       el.scrollIntoView({ block: 'nearest' })
     }
-  }, [active, evidence])
+  }, [active, evidence, guide])
   const earlier = steps.slice(0, -1).reverse()
   return (
     <div className="research" ref={card}>
@@ -541,6 +554,32 @@ export function ResearchProgress({
           {elapsed}s
         </span>
       </div>
+      {guide && keepGuide && (
+        <section
+          className="readyGuide"
+          dir={arabic ? 'rtl' : 'ltr'}
+          aria-label={arabic ? 'شرح محفوظ' : 'Saved commentary'}
+        >
+          <h3>
+            <BookOpen aria-hidden="true" />
+            {arabic ? 'شرح محفوظ' : 'Saved commentary'}
+          </h3>
+          <p>{paragraphs[firstNoteIndex]}</p>
+          <details>
+            <summary>
+              <ChevronDown aria-hidden="true" />
+              {arabic ? 'اقرأ الشرح والمصادر' : 'Read notes and sources'}
+            </summary>
+            {paragraphs.slice(firstNoteIndex + 1).map((p, index) => (
+              <p key={index}>{p}</p>
+            ))}
+            <AnswerSources turn={guide} provisional />
+          </details>
+          <button type="button" onClick={keepGuide}>
+            {arabic ? 'احتفظ بالشرح وأوقف الانتظار' : 'Keep this guide and stop waiting'}
+          </button>
+        </section>
+      )}
       {dev && earlier.length > 0 && (
         <details
           onToggle={(e) => {
@@ -637,7 +676,10 @@ export function AnswerSources({ turn, provisional = false }: { turn: Turn; provi
       {!provisional && turn.debug && (
         <details className="devTrace">
           <summary>
-            {turn.debug.model} · {(turn.debug.elapsed / 1000).toFixed(2)}s · {turn.debug.issue ?? 'OK'}
+            {turn.debug.model} · {(turn.debug.elapsed / 1000).toFixed(2)}s ·{' '}
+            {turn.kind === 'AI' && turn.debug.issue
+              ? 'Recovered after ' + turn.debug.issue
+              : (turn.debug.issue ?? 'OK')}
           </summary>
           {turn.debug.effort && <div>Reasoning · {turn.debug.effort}</div>}
           {turn.debug.usage && (
@@ -649,7 +691,8 @@ export function AnswerSources({ turn, provisional = false }: { turn: Turn; provi
           )}
           {turn.debug.steps.map((step, i) => (
             <div key={i}>
-              {step.ms} ms · {step.stage === 'planner_slot'
+              {step.ms} ms ·{' '}
+              {step.stage === 'planner_slot'
                 ? 'Free request reserved for planning'
                 : step.stage === 'answer_slot'
                   ? 'Free request reserved for an answer'

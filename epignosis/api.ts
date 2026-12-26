@@ -1,6 +1,6 @@
 import { FreeQuota } from './availability.ts'
 import { callBudget, type Reserve } from './budget.ts'
-import { commentaryReadings, reading } from './reading.ts'
+import { commentaryReadings, reading, readyGuide } from './reading.ts'
 import { qaBatch, recordQA } from './qa.ts'
 import { asksForFathers, parseVerse } from './verses.ts'
 import { appStage, releaseId, database, diagnostic } from './diagnostics.ts'
@@ -266,6 +266,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
       res.once('finish', () => clearInterval(timer))
     }
     let early: { sources: string[]; links: (string | null)[] } | undefined
+    let preview: Turn | undefined
     const evidence = (passages: Parameters<typeof sourceLinks>[1]) => {
       const sources = [...new Set(passages.map((p) => p.source))]
       if (!sources.length || early?.sources.join() === sources.join()) return
@@ -298,6 +299,10 @@ export function createApp(env: NodeJS.ProcessEnv) {
       const timedOut = signal.aborted && !cancelled.signal.aborted
       trace.problem(timedOut ? 'timeout' : 'server_error')
       trace.finish(timedOut ? 'timeout' : 'error')
+      if (preview) {
+        finish(preview)
+        return
+      }
       if (early) {
         finish({
           question,
@@ -329,6 +334,11 @@ export function createApp(env: NodeJS.ProcessEnv) {
         }
       }
       const prior = history as Turn[]
+      if (stream && !custom && !intent(question).personal) {
+        preview = readyGuide(question, replyLanguage)
+        if (preview && !res.destroyed && !res.writableEnded)
+          res.write(JSON.stringify({ guide: preview }) + '\n')
+      }
       const options = {
         quota,
         reserve,

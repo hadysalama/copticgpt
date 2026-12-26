@@ -9,6 +9,7 @@ import { createApp } from '../epignosis/api.ts'
 import {
   copiedText,
   citedAnswer,
+  longQuotation,
   writingSystem,
   languageName,
   messages,
@@ -70,6 +71,10 @@ test('citation validation removes ungrounded paragraphs and rejects unknown sour
     ],
   })
   assert.deepEqual(citedAnswer(answer, readings), { answer: 'A claim. [1]', sources: ['Book B'] })
+  const empty = { text: '[1] [sources: 1]', citations: [1] }
+  assert.deepEqual(citedAnswer(JSON.stringify({ paragraphs: [empty] }), readings).sources, [])
+  const mixed = JSON.stringify({ paragraphs: [empty, { text: 'Claim [2]', citations: [2] }] })
+  assert.deepEqual(citedAnswer(mixed, readings), { answer: 'Claim [1]', sources: ['Book B'] })
   assert.throws(() => citedAnswer(answer, []), /Unknown source/)
   const prompt = messages('لماذا؟', [], readings)
   assert.match(JSON.parse(prompt.at(-1)!.content).responseLanguage, /Arabic script/)
@@ -81,7 +86,22 @@ test('citation validation removes ungrounded paragraphs and rejects unknown sour
   }
   assert.equal(JSON.parse(messages('Why?', [], [], 'es').at(-1)!.content).responseLanguage, 'Spanish')
 })
+test('two short quotations separated by commentary do not force a rewrite', () => {
+  const commentary = 'Here the author explains the difference between the terms.'
+  assert(!longQuotation('"Life" and "death". ' + commentary + ' "Prayer" matters.'))
+  assert(!longQuotation('“Life” ' + commentary + ' «Prayer»'))
+  for (const [a, b] of [
+    ['"', '"'],
+    ['«', '»'],
+    ['“', '”'],
+    ['「', '」'],
+  ]) {
+    assert(!longQuotation(a + 'x'.repeat(44) + b))
+    assert(longQuotation('"Short." ' + a + 'x'.repeat(45) + b))
+  }
+})
 test('wrong-language responses are retried without expanding the reading list', async (t) => {
+  const marks: string[] = []
   const seen: unknown[] = []
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body))
@@ -100,6 +120,7 @@ test('wrong-language responses are retried without expanding the reading list', 
     })
   })
   const reply = await reason('A test question?', [], [{ source: 'A', text: 'هذا مثال' }], {
+    mark: (stage) => marks.push(stage),
     model: {
       id: 'z-ai/glm-5.3:free',
       name: 'GLM',
@@ -113,6 +134,7 @@ test('wrong-language responses are retried without expanding the reading list', 
     deep: false,
   })
   assert.equal(reply.answer, 'Here is an example. [1]')
+  assert.deepEqual(marks, ['rewrite_language'])
   assert.equal(seen.length, 2)
   assert.deepEqual(seen[0], seen[1])
 })
@@ -210,7 +232,7 @@ test('the last shared AI slot survives tools, empty retrieval, saved commentary 
     })
   })
   const status = await (await request(origin + '/api/status')).json()
-  const ask = (question: string, model = status.model) =>
+  const ask = (question: string, model = status.model, progress = false) =>
     request(origin + '/api/ask', {
       method: 'POST',
       headers: { origin, 'Content-Type': 'application/json' },
@@ -218,6 +240,7 @@ test('the last shared AI slot survives tools, empty retrieval, saved commentary 
         mode: 'ai',
         model,
         question,
+        progress,
         deep: true,
         workflow: 'deep',
         agent: true,
@@ -235,6 +258,30 @@ test('the last shared AI slot survives tools, empty retrieval, saved commentary 
   assert.equal(saved.kind, 'Guide')
   assert.equal(saved.links.length, 7)
   assert.match(saved.answer, /Clement of Alexandria/)
+  for (const [question, model, count] of [
+    [prompt, status.model, 7],
+    ['ECF commentary only on 1 John 5:16', status.model, 4],
+    ['ECF commentary only on John 5:16', status.model, 0],
+    [prompt, 'custom', 0],
+  ] as const) {
+    const response = await ask(question, model, true)
+    assert.match(response.headers.get('content-type') ?? '', /ndjson/)
+    const frames = (await response.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    assert.equal(frames.filter((entry) => entry.guide).length, count ? 1 : 0)
+    assert.equal(frames.at(-1).result.requestId, frames[0].requestId)
+    if (count) {
+      const guide = frames[2].guide
+      assert.equal(guide.kind, 'Guide')
+      assert.equal(guide.question, question)
+      assert.equal(guide.links.length, count)
+      assert.equal(guide.sources.length, count)
+      assert.equal(guide.model, undefined)
+      assert.equal(guide.debug, undefined)
+    }
+  }
   assert.deepEqual(calls, [])
   const response = await (await ask('Hello')).json()
   assert.equal(response.answer, 'Welcome.')

@@ -1,6 +1,6 @@
 // After npm run build, use the optional Playwright setup from docs/ANDROID.md.
 // Run node tests/stream-qa.cjs. Only local assets and synthetic data are used.
-const { chromium, devices } = require('playwright')
+const { chromium, webkit, devices } = require('playwright')
 const assert = require('node:assert/strict')
 const { resolve } = require('node:path')
 const dist = resolve(process.env.PWA_DIST || 'dist')
@@ -10,7 +10,9 @@ const model = 'synthetic/model:free'
 const status = { index: 'pinecone', model, models: [{ id: model, name: 'Test model', reasoning: false }] }
 
 async function main() {
-  const browser = await chromium.launch()
+  const browser = process.argv.includes('--webkit')
+    ? await webkit.launch({ executablePath: process.env.WEBKIT_EXECUTABLE })
+    : await chromium.launch()
   try {
     const context = await browser.newContext({ ...devices['iPhone 15 Pro Max'], serviceWorkers: 'block' })
     const errors = []
@@ -69,17 +71,29 @@ async function main() {
               return
             }
             const evidence = { sources: ['القراءة'], links: ['https://example.org/book'] }
+            if (window.testMode?.startsWith('guide')) {
+              const guide = {
+                ...evidence,
+                kind: 'Guide',
+                question: payload.question,
+                answer: 'A saved reading. [1]\n\nA second point. [1]',
+              }
+              send({ guide: { ...guide, kind: 'AI', answer: 'Do not render generated fragments' } })
+              send({ guide: { ...guide, links: ['javascript:alert(1)'], answer: 'Unsafe links' } })
+              send({ guide: { ...guide, question: 'unrelated', answer: 'Unrelated reading' } })
+              if (window.testMode !== 'guide-invalid') send({ guide })
+            }
             const record = encoder.encode(JSON.stringify({ evidence }) + '\n')
             const split = record.findIndex((x) => x > 127) + 1
             controller.enqueue(record.slice(0, split))
             controller.enqueue(record.slice(split))
-            if (window.testMode === 'stall' || window.testMode === 'timeout') {
+            if (['stall', 'timeout', 'guide', 'guide-invalid'].includes(window.testMode)) {
               options.signal.addEventListener('abort', () =>
                 controller.error(new DOMException('Stopped', 'AbortError')),
               )
               return
             }
-            if (window.testMode !== 'drop') {
+            if (!['drop', 'guide-drop'].includes(window.testMode)) {
               const result = {
                 question: payload.question,
                 kind: 'AI',
@@ -185,6 +199,42 @@ async function main() {
     assert.equal(await direct.locator('.requestRef').count(), 0)
     assert.equal((await chat())[4].requestId, requestId(7))
     console.log('Client deadline preserves the draft and manual retry replaces provisional sources')
+    await scenario('guide-invalid')
+    await ask.fill('Can you pull ECF commentary on 1 John 5:16?')
+    await send.click()
+    await page.locator('.pendingSources a').first().waitFor()
+    assert.equal(await page.locator('.readyGuide').count(), 0)
+    await button('Stop').click()
+    await scenario('guide')
+    await send.click()
+    const reading = page.getByRole('region', { name: 'Saved commentary' })
+    await reading.getByText('A saved reading. [1]').waitFor()
+    await reading.getByText('Read notes and sources').click()
+    await reading.getByText('A second point. [1]').waitFor()
+    assert.equal(await reading.locator('.sources a').getAttribute('href'), 'https://example.org/book')
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await button('Keep this guide and stop waiting').click()
+    await page.locator('article').nth(5).waitFor()
+    assert.equal((await chat())[5].kind, 'Guide')
+    assert.equal((await chat())[5].requestId, requestId(9))
+    assert.equal(await ask.inputValue(), '')
+    assert.equal((await posts()).length, 9)
+    await scenario('guide-drop')
+    await ask.fill('1 John 5:16 commentary')
+    await send.click()
+    await page.locator('article').nth(6).waitFor()
+    assert.equal((await chat())[6].kind, 'Guide')
+    assert.equal((await chat())[6].requestId, requestId(10))
+    assert.match((await chat())[6].answer, /second point/)
+    await scenario('guide-complete')
+    await send.click()
+    await page.locator('article').nth(7).waitFor()
+    assert.equal((await chat())[7].kind, 'AI')
+    assert.equal(await page.locator('.readyGuide').count(), 0)
+    assert.equal((await chat()).length, 8)
+    console.log(
+      'A checked reading survives cancellation and interrupted streams, with no duplicate after a full answer',
+    )
     offline = true
     checks = 0
     await page.reload({ waitUntil: 'domcontentloaded' })
@@ -206,7 +256,7 @@ async function main() {
     await button('CopticGPT Offline').waitFor()
     assert.equal(await ask.inputValue(), 'On-device draft')
     assert.deepEqual(await posts(), [])
-    assert.equal((await chat()).length, 5)
+    assert.equal((await chat()).length, 8)
     assert.deepEqual(errors, [])
     console.log('Bounded startup retry, manual recovery, offline draft privacy and persisted history passed')
     await button('Open menu').click()

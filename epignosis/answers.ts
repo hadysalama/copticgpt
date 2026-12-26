@@ -2,6 +2,7 @@ import { expectedScript, languageName, mismatchedScript, writingSystem } from '.
 export { languageName, writingSystem }
 import { retryDelay, type FreeQuota } from './availability.ts'
 import type { Reserve } from './budget.ts'
+import type { Stage } from './diagnostics.ts'
 import { basePrompt, directPrompt, sourcePrompt, taskPrompt } from '../web/src/prompt.ts'
 import { citedAnswer, copiedText } from '../web/src/citations.ts'
 export { citedAnswer, copiedText }
@@ -77,6 +78,16 @@ export function messages(question: string, history: Turn[], passages: Passage[],
   ]
 }
 
+// Consume both ends of each short quotation. Otherwise a closing ASCII quote
+// can start a spurious long quotation ending at the next opening quote.
+export function longQuotation(text: string) {
+  if (/“[^”\n]{45,}”|«[^»\n]{45,}»|「[^」\n]{45,}」/u.test(text)) return true
+  for (const pair of text.matchAll(/"([^"\n]*)"/gu)) {
+    if (Array.from(pair[1]).length >= 45) return true
+  }
+  return false
+}
+
 export async function reason(
   question: string,
   history: Turn[],
@@ -84,6 +95,7 @@ export async function reason(
   options: {
     quota?: FreeQuota
     reserve?: Reserve
+    mark?: (stage: Stage, count?: number) => void
     direct?: boolean
     workflow?: 'agent' | 'ai' | 'deep'
     apiKey: string
@@ -213,6 +225,7 @@ export async function reason(
         .trim()
       if (!answer || /\[\d+\]|https?:\/\//i.test(answer)) throw new Error('Invalid direct answer')
       if (mismatchedScript(answer, expected)) {
+        if (!attempt) options.mark?.('rewrite_language')
         prompt[0].content += rewrite
         continue
       }
@@ -232,9 +245,11 @@ export async function reason(
     }
     // Prevent the model from switching into the language of the source material.
     const wrongLanguage = mismatchedScript(parsed.answer, expected)
-    const longQuote = /[«“「"]([^»”」"\n]{45,})[»”」"]/u.test(parsed.answer)
+    const longQuote = longQuotation(parsed.answer)
     if (!wrongLanguage && !longQuote && !copiedText(parsed.answer, passages))
       return { ...parsed, model: actualModel }
+    if (!attempt)
+      options.mark?.(wrongLanguage ? 'rewrite_language' : longQuote ? 'rewrite_quote' : 'rewrite_copy')
     prompt[0].content += rewrite
   }
   if (options.direct) throw Error('Invalid direct answer')

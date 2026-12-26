@@ -54,6 +54,15 @@ export function commentaryReadings(question: string, replyLanguage = '') {
   }))
 }
 
+// An immediate, editorially reviewed alternative for a long research request.
+// The preview must be an exact match. A keyword overlap alone is insufficient.
+export function readyGuide(question: string, replyLanguage = '') {
+  if (replyLanguage && !['en', 'ar'].includes(replyLanguage)) return
+  if (!commentaryReadings(question, replyLanguage).length) return
+  const guide = reading(question, [], false, replyLanguage)
+  return guide?.kind === 'Guide' && guide.sources.length ? guide : undefined
+}
+
 export function reading(
   question: string,
   passages: Passage[],

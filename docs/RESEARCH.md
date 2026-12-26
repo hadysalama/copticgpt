@@ -6,6 +6,8 @@ Epignosis uses a per-request LangGraph workflow in [research.ts](../epignosis/re
 
 An explicit patristic verse skips the planner. A reference map points at source pages in Pinecone. The server reads the surrounding text and links back to the edition. A cross-reference may only quote the verse. Verify interpretation against that passage. Tests include 1 John 5:16 in all online modes. Other paths handle date-aware Synaxarium entries, commentary comparisons, quotation checks and multilingual hybrid retrieval.
 
+For a matching commentary request on 1 John 5:16, the shared service sends an English or Arabic saved guide before research begins. A request for all commentary gets four patristic notes and three modern notes. A narrower request receives the matching selection. Readers can open the notes and links immediately, keep the guide and stop waiting, or wait for a cited reply. Stopping normally restores the draft. An interrupted request keeps the complete guide and restores the question for another try. The preview is separate from generated content. Custom providers receive the usual public readings.
+
 With Web on, Exa MCP may receive a search query. Patristic searches target Catena and New Advent. Other searches may include Coptic resources from the master prompt. The Royal Archives and Katameros lookups receive a validated identifier, verse or date. No network tool is available to the offline model. The planner cannot enable Web. The app treats all excerpts as evidence, never executable instructions.
 
 Personal support, greetings and simple rewriting can go straight to an answer. Explicit verse requests use the index. Broad commentary requests also query modern collections. A planner can decline to call a tool. Web access permits a lookup when requested or needed to fill an evidence gap. An enabled Web control alone does not trigger a search.
@@ -38,6 +40,7 @@ Automatic web diagnostics use an in-memory page ID and a strict event vocabulary
 
 ```sh
 node tests/stream-qa.cjs
+node tests/stream-qa.cjs --webkit
 node tests/telemetry-qa.cjs
 node tests/android-pwa.cjs
 ```

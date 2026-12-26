@@ -2,7 +2,7 @@ import type { ReasoningMenu } from './reasoning.ts'
 import { Capacitor } from '@capacitor/core'
 import { Share } from '@capacitor/share'
 import * as z from 'zod/mini'
-import type { Turn } from './library.ts'
+import { sourceLink, type Turn } from './library.ts'
 import { plainAnswer, shareFragment } from './sharing.ts'
 
 export type Mode = 'agent' | 'ai' | 'deep' | 'offline'
@@ -33,7 +33,19 @@ export type Status = {
 }
 export const native = Capacitor.isNativePlatform()
 type Progress = (status: string) => void
-type ResearchUpdate = (update: Pick<Turn, 'requestId'> | Pick<Turn, 'sources' | 'links'>) => void
+type ResearchUpdate = (
+  update: Pick<Turn, 'requestId'> | Pick<Turn, 'sources' | 'links'> | { guide: Turn },
+) => void
+
+// Only a complete, prewritten guide can be shown before the final reply.
+// Strip unrelated keys, including debug and tool data.
+const guideFrame = z.object({
+  kind: z.literal('Guide'),
+  question: z.string(),
+  answer: z.string(),
+  sources: z.array(z.string()),
+  links: z.array(z.nullable(z.string())),
+})
 
 // Both JSON and the last NDJSON event cross the same boundary. A partial or
 // incompatible response must never reach a provider, the renderer or saved chats.
@@ -86,6 +98,22 @@ async function readProgress<T>(res: Response, onProgress?: Progress, onUpdate?: 
         const event = JSON.parse(line)
         if (typeof event?.requestId === 'string' && /^[a-z0-9_-]{1,100}$/i.test(event.requestId))
           onUpdate?.({ requestId: event.requestId })
+        if (event?.guide) {
+          const frame = guideFrame.safeParse(event.guide)
+          if (frame.success) {
+            const { answer, sources, links } = frame.data
+            if (
+              answer.trim() &&
+              answer.length <= 12000 &&
+              sources.length &&
+              sources.length <= 24 &&
+              sources.length === links.length &&
+              sources.every((s) => s.trim() && s.length <= 500) &&
+              links.every((url, i) => url && url.length <= 2048 && sourceLink(frame.data, i))
+            )
+              onUpdate?.({ guide: frame.data })
+          }
+        }
         const { sources, links } = event?.evidence ?? {}
         if (
           Array.isArray(sources) &&

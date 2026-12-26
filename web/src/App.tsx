@@ -199,6 +199,7 @@ export default function App() {
 
   const [progress, setProgress] = useState<string[] | null>(null)
   const [evidence, setEvidence] = useState<Turn>()
+  const [readingNow, setReadingNow] = useState<Turn>()
   const [notice, notify] = useState('')
   const [incoming, setIncoming] = useState<LibraryOffer>()
   useEffect(() => listenForLibrary(setIncoming, notify), [])
@@ -330,7 +331,8 @@ export default function App() {
       if (busy && progress) {
         cancel()
         setDraft(busy)
-        if (evidence?.sources.length)
+        if (readingNow) add({ ...readingNow, workflow: mode, requestId: evidence?.requestId })
+        else if (evidence?.sources.length)
           add({ ...evidence, answer: 'Connection lost. Here are the sources found so far.' })
         else setEvidence(evidence)
       }
@@ -338,7 +340,7 @@ export default function App() {
     }
     window.addEventListener('offline', disconnected)
     return () => window.removeEventListener('offline', disconnected)
-  }, [local, busy, progress, evidence])
+  }, [local, busy, progress, evidence, readingNow, mode])
   // Persist only local actions. Echoing storage events back into storage can
   // restore cleared history or write another tab's private session to disk.
   function store(key: string, value?: unknown) {
@@ -497,6 +499,15 @@ export default function App() {
     setBusy('')
     setProgress(null)
     setEvidence(undefined)
+    setReadingNow(undefined)
+  }
+  function keepReading() {
+    if (!readingNow || !busy || readingNow.question !== busy || !abort.current || mode === 'offline') return
+    qa('stop', mode)
+    cancel()
+    setDraft('')
+    add({ ...readingNow, workflow: mode, requestId: evidence?.requestId })
+    qa('guide', mode)
   }
   function go(id: string) {
     releaseAudio()
@@ -571,9 +582,11 @@ export default function App() {
     abort.current = controller
     setBusy(question)
     setProgress(onDevice ? null : [])
+    setReadingNow(undefined)
     setDraft('')
     // Keep a synchronous snapshot in case the connection drops in the same chunk as an update.
     let partial: Turn = { kind: 'Search', question, answer: '', sources: [] }
+    let saved: Turn | undefined
     const found = new Map<string, string | null>()
     const timeout = onDevice ? undefined : setTimeout(() => controller.abort(), 185000)
     try {
@@ -652,6 +665,13 @@ export default function App() {
         },
         (update) => {
           if (abort.current !== controller || controller.signal.aborted) return
+          if ('guide' in update) {
+            if (!provider && update.guide.question === question && !saved) {
+              saved = update.guide
+              setReadingNow(saved)
+            }
+            return
+          }
           if ('sources' in update) {
             if (!found.size) qa('sources', mode, started)
             update.sources.forEach((source, i) => {
@@ -701,6 +721,11 @@ export default function App() {
           started,
         )
         setDraft(question)
+        if (saved && mode !== 'offline') {
+          add({ ...saved, workflow: mode, requestId: partial.requestId })
+          setEvidence(undefined)
+          return
+        }
         if (partial.sources.length) {
           const reason = controller.signal.aborted
             ? 'The answer timed out.'
@@ -728,6 +753,7 @@ export default function App() {
         abort.current = null
         setBusy('')
         setProgress(null)
+        setReadingNow(undefined)
       }
     }
   }
@@ -1631,7 +1657,13 @@ export default function App() {
                       {busy}
                     </div>
                     {progress ? (
-                      <ResearchProgress steps={progress} evidence={evidence} dev={dev} />
+                      <ResearchProgress
+                        steps={progress}
+                        evidence={evidence}
+                        guide={readingNow}
+                        keepGuide={keepReading}
+                        dev={dev}
+                      />
                     ) : (
                       <p role="status">
                         {privateRequest(busy) && offline.state !== 'running'

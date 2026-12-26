@@ -1,4 +1,4 @@
-import type { Stage, Issue } from './diagnostics.ts'
+import type { Issue } from './diagnostics.ts'
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph'
 import { z } from 'zod'
 import { reason } from './answers.ts'
@@ -21,7 +21,6 @@ type Options = Parameters<typeof reason>[3] & {
   retrieveOnly?: boolean
   notify?: (status: string) => void
   evidence?: (passages: Passage[]) => void
-  mark?: (stage: Stage, count?: number) => void
   problem?: (issue: Issue) => void
   now?: Date
   calendar?: (day: Parameters<typeof dayReadings>[0]) => Promise<Passage[]>

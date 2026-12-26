@@ -7,6 +7,8 @@ export function citedAnswer(answer: string, passages: Passage[]) {
     .map(({ text, citations }) => {
       if (typeof text !== 'string' || !text.trim() || !Array.isArray(citations) || !citations.length)
         return ''
+      const clean = text.replace(/\[(?:citations?|sources?)?\s*:?[\s\d,;-]*\]/gi, '').trim()
+      if (!clean) return ''
       const markers = new Set<string>()
       for (const n of citations) {
         const ref = passages[n - 1]
@@ -14,8 +16,7 @@ export function citedAnswer(answer: string, passages: Passage[]) {
         if (!sources.includes(ref.source)) sources.push(ref.source)
         markers.add('[' + (sources.indexOf(ref.source) + 1) + ']')
       }
-      const clean = text.replace(/\[(?:citations?|sources?)?\s*:?[\s\d,;-]*\]/gi, '').trim()
-      return clean ? clean + ' ' + [...markers].join(' ') : ''
+      return clean + ' ' + [...markers].join(' ')
     })
     .filter(Boolean)
     .join('\n\n')

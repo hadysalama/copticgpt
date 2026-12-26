@@ -11,6 +11,7 @@ import { readService, requestedService } from './services.ts'
 import { normalize, tokens } from './terms.ts'
 import { intent, privateTopic } from './routing.ts'
 import { broadCommentary } from '../web/src/commentary.ts'
+import { reasoningRequest } from '../web/src/reasoning.ts'
 import { webSearch } from './web.ts'
 import type { Turn } from '../web/src/library.ts'
 
@@ -51,7 +52,10 @@ const descriptors = {
 }
 
 async function askPlanner(question: string, options: Options, model: string): Promise<Call | undefined> {
-  if (options.quota?.exhausted() || options.reserve?.() === false) return
+  if (options.signal.aborted || (options.quota && !(await options.quota.available(true)))) return
+  if (options.signal.aborted || (await options.reserve?.('planner')) === false || options.signal.aborted)
+    return
+  options.quota?.dispatched()
   options.mark?.('planner')
   options.notify?.(
     model === toolCaller ? 'Choosing a tool with ScaleDown' : 'Choosing a tool with the selected model',
@@ -78,6 +82,8 @@ async function askPlanner(question: string, options: Options, model: string): Pr
     headers: { Authorization: 'Bearer ' + options.apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model,
+      reasoning:
+        model === options.model.id ? reasoningRequest(options.model.menu, options.reasoning) : undefined,
       messages: [
         {
           role: 'system',
@@ -449,6 +455,11 @@ export async function research(question: string, history: Turn[], options: Optio
           if (message === 'App quota exhausted') {
             limited = true
             options.problem?.('app_quota')
+            return null
+          }
+          if (message === 'Usage check unavailable' || message === 'Provider refused request') {
+            limited = true
+            options.problem?.(message === 'Usage check unavailable' ? 'budget_error' : 'provider_error')
             return null
           }
           if (message === 'Free quota exhausted' || message === 'Provider busy') {

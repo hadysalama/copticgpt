@@ -27,7 +27,7 @@ The [Tester preview](https://copticgpt-test.vercel.app) uses the reader interfac
 - **CopticGPT Offline** includes Scripture, patristic references, study guides, calendar and prayer tools. Install a model for local answers or import your own books for keyword and multilingual search. Voice controls are available separately.
 - Chat history and bookmarks stay on the device. Online questions go to external services that can retain data and use it for training. Settings controls optional follow-up context, restricted routing and personal provider access. The app sends no prior exchanges by default.
 - The default shared model is Nemotron 3.5 Super VL Free. The server checks current catalog prices, enforces zero-price routing and leaves output length to the provider. Free quota and timeouts still apply. Saved guides and source links are labeled when generation is unavailable.
-- Before public launch, verify device compatibility, content rights, a shared usage budget, reporting retention and distribution permissions. The per-process preview budget cannot enforce a monthly spending ceiling.
+- Dev and Tester share a [PostgreSQL call budget](docs/FREE-USAGE.md). The counter covers model requests. Hosting, retrieval, databases and other services still need separate spending limits. Before public launch, verify device compatibility, content rights, retention and distribution permissions.
 
 ## Technical notes
 

@@ -1,6 +1,7 @@
 // Classify clear intents locally before sharing the question with any tool.
 // Ambiguous research questions can still use the optional model planner.
 import { pastoralIntent } from '../web/src/pastoral.ts'
+import type { Turn } from '../web/src/library.ts'
 
 const webRequest =
   /\b(?:search (?:the )?(?:web|internet)|look (?:it )?up online|online sources?|web search|latest|current(?:ly)?|recent|news|today|catena(?:bible)?|new advent)\b|ابحث في الإنترنت|احدث|أحدث|اليوم/iu
@@ -31,4 +32,37 @@ export function privateTopic(question: string, verseLabel?: string) {
       ? 'Coptic Orthodox guidance on changing a spiritual father'
       : 'Coptic Orthodox pastoral care and spiritual guidance')
   )
+}
+
+// Some free routes ask that personal data be kept out of requests. The free
+// router may choose one of them. Use a fixed public topic for those routes,
+// never a paraphrase that could still carry a name or private circumstances.
+export function publicPrompt(model: string, question: string, history: Turn[], verseLabel?: string) {
+  if (!model.startsWith('nvidia/') && model !== 'openrouter/free') return { question, history }
+  if (!intent(question).personal)
+    return { question, history: history.filter((turn) => !intent(turn.question).personal) }
+  const topic = verseLabel
+    ? 'the teaching of ' + verseLabel
+    : /griev|bereave|loss|حزن|فقد/u.test(question.toLowerCase())
+      ? 'comfort in grief'
+      : /scared|afraid|fear|خائف|خايف/iu.test(question)
+        ? 'comfort in times of fear'
+        : /apolog|اعتذر/iu.test(question)
+          ? 'how to offer a sincere apology'
+          : privateTopic(question)
+  const language = /\p{Script=Arabic}/u.test(question)
+    ? 'ar'
+    : /mi confesor|me siento/iu.test(question)
+      ? 'es'
+      : /mon confesseur|je me sens/iu.test(question)
+        ? 'fr'
+        : 'en'
+  return {
+    question:
+      'Offer compassionate Coptic Orthodox guidance on ' +
+      topic +
+      '. Give one practical step. Do not assume personal details.',
+    history: [],
+    language,
+  }
 }

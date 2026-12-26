@@ -649,7 +649,11 @@ export function AnswerSources({ turn, provisional = false }: { turn: Turn; provi
           )}
           {turn.debug.steps.map((step, i) => (
             <div key={i}>
-              {step.ms} ms · {step.stage}
+              {step.ms} ms · {step.stage === 'planner_slot'
+                ? 'Free request reserved for planning'
+                : step.stage === 'answer_slot'
+                  ? 'Free request reserved for an answer'
+                  : step.stage}
               {step.count != null ? ' (' + step.count + ')' : ''}
             </div>
           ))}

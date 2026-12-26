@@ -1,4 +1,5 @@
 import { FreeQuota } from './availability.ts'
+import { callBudget, type Reserve } from './budget.ts'
 import { commentaryReadings, reading } from './reading.ts'
 import { qaBatch, recordQA } from './qa.ts'
 import { asksForFathers, parseVerse } from './verses.ts'
@@ -18,11 +19,12 @@ import { appendFile, mkdir } from 'node:fs/promises'
 import { languageName, reason } from './answers.ts'
 import { library } from './pinecone.ts'
 import { openBooks } from './local.ts'
-import { findGuides, safetyAnswer, type Turn } from '../web/src/library.ts'
+import { confessionSupport, findGuides, safetyAnswer, type Turn } from '../web/src/library.ts'
 
 export function createApp(env: NodeJS.ProcessEnv) {
   const app = express()
-  const quota = new FreeQuota()
+  const quota = new FreeQuota(env.VERCEL || env.DIAGNOSTICS_DATABASE_URL ? env.OPENROUTER_API_KEY : undefined)
+  const budget = callBudget(env)
   const stage = appStage(env)
   const dev = stage === 'dev'
   if (env.VERCEL) app.set('trust proxy', 1)
@@ -105,11 +107,6 @@ export function createApp(env: NodeJS.ProcessEnv) {
     },
   )
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 12 }), express.json({ limit: '28kb' }))
-  // Single-process pilot budget. Also set a hard spending limit on the provider key.
-  const daily = Number(env.DAILY_AI_LIMIT ?? 200)
-  if (!Number.isSafeInteger(daily) || daily < 0) throw new Error('Invalid daily limit')
-  let day = '',
-    used = 0
   app.post('/api/ask', async (req, res) => {
     const {
       question,
@@ -213,20 +210,23 @@ export function createApp(env: NodeJS.ProcessEnv) {
       res.sendStatus(400)
       return
     }
-    // Reserve one slot per question just before its first shared model call.
-    // Local checks, deterministic tools and BYOK retrieval consume no slots.
+    // Only the shared model goes through this gate. Never charge local checks,
+    // deterministic tools, saved guides or retrieval for the user's provider.
     let reserved: boolean | undefined
-    const reserve = () => {
+    let unavailable = false
+    const reserve: Reserve = async (purpose) => {
       if (custom) return false
-      if (reserved !== undefined) return reserved
-      const today = new Date().toISOString().slice(0, 10)
-      if (today !== day) {
-        day = today
-        used = 0
+      if (unavailable) throw Error('Usage check unavailable')
+      const decision = await budget(purpose, quota.observed())
+      if (decision === 'busy') throw Error('Provider busy')
+      if (decision === 'offline') {
+        unavailable = true
+        throw Error('Usage check unavailable')
       }
-      reserved = used < daily
-      if (reserved) used++
-      return reserved
+      if (decision === 'allow') trace.mark(purpose === 'answer' ? 'answer_slot' : 'planner_slot')
+      // A planner can be refused to leave space for the final answer.
+      if (purpose === 'answer') reserved = decision === 'allow'
+      return decision === 'allow'
     }
     const trace = diagnostic(
       env,
@@ -313,6 +313,21 @@ export function createApp(env: NodeJS.ProcessEnv) {
     }
     notify('Reading your question')
     try {
+      // The diocesan guide directly addresses changing confessors. Keep the
+      // story out of NVIDIA and automatic routes, including follow-up context.
+      if (
+        !custom &&
+        (model.id.startsWith('nvidia/') || model.id === automaticRouter) &&
+        intent(question).direct &&
+        !parseVerse(question)
+      ) {
+        const guide = confessionSupport(question, replyLanguage)
+        if (guide) {
+          trace.mark('direct')
+          finish({ ...guide, tools: ['Saved pastoral guide'] })
+          return
+        }
+      }
       const prior = history as Turn[]
       const options = {
         quota,
@@ -328,23 +343,24 @@ export function createApp(env: NodeJS.ProcessEnv) {
       }
       // Older clients omit agent. Keep their personal questions on the same
       // protected route rather than sending the whole story to the index.
-      const state = agent || intent(question).personal
-        ? await research(question, prior, {
-            ...options,
-            web,
-            retrieveOnly: custom,
-            planner: catalog.some((m) => m.id === toolCaller),
-            search: search?.search,
-            fathers: pc?.fathers,
-            calendar: pc?.calendar,
-            comparison: pc?.comparison,
-            now: clientToday ? new Date(clientToday) : new Date(),
-            notify,
-            evidence,
-            mark: trace.mark,
-            problem: trace.problem,
-          })
-        : null
+      const state =
+        agent || intent(question).personal
+          ? await research(question, prior, {
+              ...options,
+              web,
+              retrieveOnly: custom,
+              planner: catalog.some((m) => m.id === toolCaller),
+              search: search?.search,
+              fathers: pc?.fathers,
+              calendar: pc?.calendar,
+              comparison: pc?.comparison,
+              now: clientToday ? new Date(clientToday) : new Date(),
+              notify,
+              evidence,
+              mark: trace.mark,
+              problem: trace.problem,
+            })
+          : null
       const passages: Parameters<typeof sourceLinks>[1] =
         state?.passages ?? (await search?.search(question)) ?? []
       const result = state ? state.result : await reason(question, prior, passages, options).catch(() => null)

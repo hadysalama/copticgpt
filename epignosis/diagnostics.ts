@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { neon } from '@neondatabase/serverless'
 import { waitUntil } from '@vercel/functions'
+import { initializeBudget } from './budget.ts'
 
 type Mode = 'ask' | 'deep' | 'agent'
 type Outcome =
@@ -9,6 +10,8 @@ export type Stage =
   | 'planning'
   | 'direct'
   | 'planner'
+  | 'planner_slot'
+  | 'answer_slot'
   | 'library'
   | 'patristics'
   | 'comparison'
@@ -30,6 +33,7 @@ export type Issue =
   | 'timeout'
   | 'provider_quota'
   | 'app_quota'
+  | 'budget_error'
   | 'provider_busy'
   | 'provider_error'
   | 'invalid_answer'
@@ -50,6 +54,7 @@ export function database(url: string) {
 }
 // Dedicated preview database. The runtime writes only metadata to this table.
 export async function initialize(url: string) {
+  await initializeBudget(database(url))
   const sql = database(url)
   await sql`CREATE TABLE IF NOT EXISTS epignosis_preview_runs (
     request_id uuid PRIMARY KEY,

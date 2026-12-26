@@ -1,6 +1,7 @@
 import { expectedScript, languageName, mismatchedScript, writingSystem } from '../web/src/replyLanguage.ts'
 export { languageName, writingSystem }
-import type { FreeQuota } from './availability.ts'
+import { retryDelay, type FreeQuota } from './availability.ts'
+import type { Reserve } from './budget.ts'
 import { basePrompt, directPrompt, sourcePrompt, taskPrompt } from '../web/src/prompt.ts'
 import { citedAnswer, copiedText } from '../web/src/citations.ts'
 export { citedAnswer, copiedText }
@@ -9,6 +10,8 @@ import { reasoningRequest } from '../web/src/reasoning.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import { findGuides, type Turn } from '../web/src/library.ts'
 import type { Passage } from './pinecone.ts'
+import { publicPrompt } from './routing.ts'
+import { parseVerse } from './verses.ts'
 
 const format = {
   type: 'json_schema',
@@ -80,7 +83,7 @@ export async function reason(
   passages: Passage[],
   options: {
     quota?: FreeQuota
-    reserve?: () => boolean
+    reserve?: Reserve
     direct?: boolean
     workflow?: 'agent' | 'ai' | 'deep'
     apiKey: string
@@ -93,6 +96,10 @@ export async function reason(
   },
 ) {
   if (options.quota?.exhausted()) throw Error('Free quota exhausted')
+  const safe = publicPrompt(options.model.id, question, history, parseVerse(question)?.label)
+  question = safe.question
+  history = safe.history
+  if (!options.replyLanguage && safe.language) options = { ...options, replyLanguage: safe.language }
   const guides = options.direct ? [] : findGuides(question).slice(0, 2)
   const readings = [...passages, ...guides.map((g) => ({ source: g.source, text: g.answer }))]
   if (
@@ -142,8 +149,13 @@ export async function reason(
     options.replyLanguage === 'ar' ||
     (!options.replyLanguage && /لماذا|كيف|ماذا|الرب|المسيح|الله/.test(question) && expected === 'Arabic')
   let retried = false
-  if (options.reserve?.() === false) throw Error('App quota exhausted')
   for (let attempt = 0; attempt < 2; attempt++) {
+    options.signal.throwIfAborted()
+    if (options.quota && !(await options.quota.available(false))) throw Error('Free quota exhausted')
+    options.signal.throwIfAborted()
+    if ((await options.reserve?.('answer')) === false) throw Error('App quota exhausted')
+    options.signal.throwIfAborted()
+    options.quota?.dispatched()
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       redirect: 'error',
@@ -167,16 +179,24 @@ export async function reason(
       await options.quota.check(response)
       if (options.quota.exhausted()) throw Error('Free quota exhausted')
     }
-    if (response.status === 429 && !retried) {
-      const seconds = Number(response.headers.get('retry-after'))
-      if (Number.isFinite(seconds) && seconds > 0 && seconds <= 8) {
-        retried = true
-        await wait(seconds * 1000, undefined, { signal: options.signal })
-        attempt--
-        continue
-      }
+    const delay = retryDelay(response)
+    if (!retried && delay !== undefined) {
+      retried = true
+      await wait(delay, undefined, { signal: options.signal })
+      attempt--
+      continue
     }
-    if (response.status === 429) throw new Error('Provider busy')
+    if (
+      !response.ok &&
+      (response.headers.get('x-should-retry') === 'false' || [401, 402, 403].includes(response.status))
+    )
+      throw Error('Provider refused request')
+    if (
+      response.status === 429 ||
+      (response.status === 503 &&
+        (retried || response.headers.has('retry-after') || response.headers.has('x-ratelimit-reset')))
+    )
+      throw Error('Provider busy')
     if (!response.ok) throw new Error('AI service unavailable')
     const completion = await response.json()
     const actualModel = completion.model

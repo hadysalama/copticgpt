@@ -5,7 +5,7 @@ import { Pinecone } from '@pinecone-database/pinecone'
 import { createApp } from '../epignosis/api.ts'
 import { reading } from '../epignosis/reading.ts'
 import { research } from '../epignosis/research.ts'
-import { intent } from '../epignosis/routing.ts'
+import { intent, publicPrompt } from '../epignosis/routing.ts'
 import { confessionSupport } from '../web/src/library.ts'
 import { studyRequest } from '../web/src/offlineStudy.ts'
 
@@ -149,7 +149,10 @@ test('legacy /ask keeps personal details out of both search and AI index queries
     assert.equal(response.status, 200)
     return response.json()
   }
-  assert.equal((await ask('ai', sensitive[0])).answer, 'I hear you.')
+  const saved = await ask('ai', sensitive[0])
+  assert.equal(saved.kind, 'Guide')
+  assert.equal(saved.answer, confessionSupport(sensitive[0])?.answer)
+  assert.deepEqual(calls, [])
   assert.deepEqual(searches, [])
   await ask('search', sensitive[1])
   await ask('search', 'My current confessor asked me to read 1 John 5:16 today.')
@@ -158,4 +161,35 @@ test('legacy /ask keeps personal details out of both search and AI index queries
   const publicTopic = 'Coptic Orthodox guidance on changing a spiritual father'
   assert.deepEqual(searches, [publicTopic, '1 John 5:16', 'Read about fasting', publicTopic])
   assert(calls.every((url) => url === 'https://openrouter.ai/api/v1/chat/completions'))
+})
+
+test('free NVIDIA and automatic routes use a generic topic and omit private prior turns', async (t) => {
+  const sent: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    sent.push(String(init.body))
+    const body = JSON.parse(String(init.body))
+    return Response.json({
+      model: body.model,
+      usage: { cost: 0 },
+      choices: [{ finish_reason: 'stop', message: { content: 'Take time to grieve and ask for support.' } }],
+    })
+  })
+  const history = [{ kind: 'AI' as const, question: sensitive[0], answer: 'private history', sources: [] }]
+  for (const id of ['nvidia/nemotron-3.5-super-vl:free', 'openrouter/free']) {
+    for (const question of ['I am grieving for Example Name.', 'Hello']) {
+      await research(question, history, {
+        apiKey: 'test',
+        model: { id, name: 'Free', reasoning: true, structured: false },
+        planner: true,
+        deep: true,
+        web: true,
+        signal: AbortSignal.timeout(5000),
+      })
+    }
+    assert.equal(publicPrompt(id, sensitive[4], []).language, 'ar')
+    assert.match(publicPrompt(id, sensitive[1], [], '1 John 5:16').question, /1 John 5:16/)
+  }
+  assert.equal(sent.length, 4)
+  assert(sent.every((text) => !/Example Name|private history|very rude to me/.test(text)))
+  assert(sent[0].includes('comfort in grief'))
 })

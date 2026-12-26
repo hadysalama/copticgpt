@@ -63,6 +63,7 @@ patterns = [
     'web/index.html', 'web/src/*.ts', 'web/src/*.tsx', 'web/src/*.js', 'web/src/*.css',
     'web/src/companionSkills.json', 'web/src/semanticAssets.json', 'web/src/voiceAssets.json',
     'web/public/*.png', 'web/public/*.webp', 'web/public/*.webmanifest', 'web/public/bible/*.json.gz',
+    'web/public/fonts/NotoSansCoptic-Regular.ttf', 'web/public/fonts/OFL.txt',
     'ios/debug.xcconfig', 'ios/App/App.xcodeproj/project.pbxproj', 'ios/App/App/*.swift',
     'ios/App/App/Info.plist', 'ios/App/App/Base.lproj/*.storyboard',
     'ios/App/App/Assets.xcassets/**/Contents.json', 'ios/App/App/Assets.xcassets/**/*.png',

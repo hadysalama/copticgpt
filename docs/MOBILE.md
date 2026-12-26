@@ -1,6 +1,6 @@
 # CopticGPT mobile test builds
 
-The iOS and Android projects use Capacitor 8 and React. Both contain the study guides, English and Arabic Bible editions, and Church Father references. Epignosis runs separately. The mobile apps add local model import, device voices, document saving and opening private libraries from Files. Each installation has its own history, downloaded models and books.
+The iOS and Android projects use Capacitor 8 and React. Both contain the study guides, [English and Arabic Bibles and the Bohairic Coptic New Testament](OFFLINE-BIBLE.md), and Church Father references. Epignosis runs separately. The mobile apps add local model import, device voices, document saving and opening private libraries from Files. Each installation has its own history, downloaded models and books.
 
 ## Build
 

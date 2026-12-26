@@ -1,6 +1,10 @@
 import { bundledRuntime } from './modelAssets.ts'
 
-export const bibleEditions = { en: 'World English Bible (WEB)', ar: 'Arabic Van Dyck' } as const
+export const bibleEditions = {
+  en: 'World English Bible (WEB)',
+  ar: 'Arabic Van Dyck',
+  cop: 'Bohairic Coptic · Bohairica 1.2 · New Testament only',
+} as const
 export type BibleLanguage = keyof typeof bibleEditions
 export type BibleVerse = {
   reference: string
@@ -20,8 +24,8 @@ type Book = {
 type Edition = { books: Book[]; aliases: Map<string, Book> }
 
 const files = bundledRuntime
-  ? { en: '/bible/en.json', ar: '/bible/ar.json' }
-  : { en: '/bible/en.json.gz', ar: '/bible/ar.json.gz' }
+  ? { en: '/bible/en.json', ar: '/bible/ar.json', cop: '/bible/cop.json' }
+  : { en: '/bible/en.json.gz', ar: '/bible/ar.json.gz', cop: '/bible/cop.json.gz' }
 const editions = new Map<BibleLanguage, Promise<Edition>>()
 
 function fold(value: string) {
@@ -93,6 +97,14 @@ function row(book: Book, chapter: number, verse: number, text: string, language:
 
 /** One chapter, one verse or an inclusive range in a single chapter. */
 export async function lookupBible(reference: string, language: BibleLanguage = 'en'): Promise<BibleVerse[]> {
+  return readVerses(reference, language, false)
+}
+
+async function readVerses(
+  reference: string,
+  language: BibleLanguage,
+  allowOverlap: boolean,
+): Promise<BibleVerse[]> {
   if (reference.length > 180) return []
   const match = /^(.+?)\s*(\d{1,3})(?:\s*[:.：]\s*(\d{1,3})(?:\s*[-–—−]\s*(\d{1,3}))?)?$/u.exec(
     fold(reference).trim(),
@@ -110,13 +122,37 @@ export async function lookupBible(reference: string, language: BibleLanguage = '
   if (!book || !verses) return []
   const first = Number(match[3] ?? 1)
   const last = Number(match[4] ?? match[3] ?? verses.length)
-  if (first < 1 || last < first || last > verses.length) return []
+  if (first < 1 || last < first || (!allowOverlap && last > verses.length)) return []
   const matches: BibleVerse[] = []
-  for (let n = first; n <= last; n++) {
+  for (let n = first; n <= Math.min(last, verses.length); n++) {
     const text = verses[n - 1]
     if (text) matches.push(row(book, chapter, n, text, language))
   }
   return matches
+}
+
+export function verseLabel(verse: BibleVerse) {
+  return verse.language === 'cop' ? verse.reference + ' · Coptic' : verse.reference
+}
+
+/** Keep publisher numbering, even when one edition skips a verse or ends a chapter earlier. */
+export async function compareBible(reference: string, languages: readonly BibleLanguage[]) {
+  const unique = [...new Set(languages)]
+  const rows = await Promise.all(unique.map((code) => lookupBible(reference, code)))
+  if (rows.every((group) => !group.length)) return { verses: [], notice: '' }
+  // A range must be valid in at least one edition before including partial overlaps.
+  for (const [i, group] of rows.entries()) {
+    if (!group.length) rows[i] = await readVerses(reference, unique[i], true)
+  }
+  const verses = rows.flat().sort((left, right) => left.verse - right.verse)
+  const numbers = new Set(verses.map((v) => v.verse))
+  const notice =
+    unique.includes('cop') && !rows[unique.indexOf('cop')].length
+      ? 'No Coptic text is available for this reference. Bohairica contains the New Testament only.'
+      : rows.some((group) => group.length !== numbers.size)
+        ? 'Some verses are missing in one or more editions. Each edition keeps its own numbering.'
+        : 'Matched by chapter and verse number. Verse divisions can differ between editions.'
+  return { verses, notice }
 }
 
 function words(value: string) {
@@ -129,7 +165,7 @@ function words(value: string) {
 // Ordinary reading needs no second copy of the text.
 const searchText = new WeakMap<Book['chapters'][number], string[]>()
 
-/** All keywords must occur in the same verse. Allow attached Arabic particles. */
+/** All keywords must occur in the same verse. Allow attached Arabic and Coptic particles. */
 export async function searchBible(
   query: string,
   language: BibleLanguage = 'en',
@@ -137,7 +173,7 @@ export async function searchBible(
 ): Promise<BibleVerse[]> {
   const terms = words(query).split(' ').filter(Boolean)
   if (!terms.length || !Number.isFinite(limit) || limit < 1) return []
-  const needles = terms.map((term) => (language === 'ar' ? term : ' ' + term + ' '))
+  const needles = terms.map((term) => (language === 'en' ? ' ' + term + ' ' : term))
   const { books } = await edition(language)
   const matches: BibleVerse[] = []
   let started = performance.now()
@@ -152,7 +188,7 @@ export async function searchBible(
       if (!index) {
         index = verses.map((text) => {
           if (!text) return ''
-          if (language === 'ar') return fold(text)
+          if (language !== 'en') return fold(text)
           return ' ' + text.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' '
         })
         searchText.set(verses, index)

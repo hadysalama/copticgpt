@@ -17,6 +17,12 @@
   font-weight: 100 1000;
   font-display: swap;
 }
+@font-face {
+  font-family: Coptic;
+  src: url('/fonts/NotoSansCoptic-Regular.ttf') format('truetype');
+  font-display: swap;
+  unicode-range: U+03E2-03EF, U+2C80-2CFF;
+}
 :root {
   --paper: #fffcf5;
   --side: #f4f6fa;
@@ -32,10 +38,11 @@
   --border: #d5dae3;
   --shade: #e9edf5;
   --gold: #91620b;
-  --serif: SourceSerif, Georgia, serif;
+  --serif: SourceSerif, Coptic, Georgia, serif;
   --shadow: 0 6px 26px #61360f0b, 0 2px 3px #61360f06;
   font:
     16px Sans,
+    Coptic,
     Arial,
     sans-serif;
   color: var(--text);

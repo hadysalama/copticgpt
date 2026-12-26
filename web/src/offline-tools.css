@@ -86,7 +86,10 @@
   gap: 4px;
 }
 .editionChoice button {
-  min-height: 40px;
+  min-height: 44px;
+  min-width: 0;
+  padding: 2px;
+  overflow-wrap: anywhere;
   border-radius: 10px;
   flex: 1;
   font-weight: 500;
@@ -132,6 +135,12 @@
 .verseList p {
   margin: 8px 0 12px;
   line-height: 1.65;
+}
+.verseList p[lang='cop'] {
+  font-family: Coptic, Sans, sans-serif;
+  font-size: 1.05rem;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
 }
 .verseList p[dir='rtl'] {
   font-size: 1.1rem;

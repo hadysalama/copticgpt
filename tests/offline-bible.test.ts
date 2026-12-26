@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 import { after, test } from 'node:test'
-import { bibleBooks, lookupBible, searchBible } from '../web/src/offlineBible.ts'
+import { bibleBooks, compareBible, lookupBible, searchBible } from '../web/src/offlineBible.ts'
 
 const originalFetch = globalThis.fetch
 const requests: string[] = []
@@ -9,7 +9,7 @@ let failNextRequest = false
 globalThis.fetch = async (path, options) => {
   assert.equal(options?.mode, 'same-origin')
   assert.equal(options?.redirect, 'error')
-  assert.match(String(path), /^\/bible\/(en|ar)\.json\.gz$/)
+  assert.match(String(path), /^\/bible\/(en|ar|cop)\.json\.gz$/)
   requests.push(String(path))
   if (failNextRequest) {
     failNextRequest = false
@@ -67,6 +67,7 @@ test('all packaged chapters are addressable in their own edition', async () => {
   for (const [language, entries, chapters, verses] of [
     ['en', 81, 1402, 38029],
     ['ar', 66, 1189, 31104],
+    ['cop', 27, 260, 7956],
   ] as const) {
     const books = await bibleBooks(language)
     assert.equal(books.length, entries)
@@ -85,6 +86,39 @@ test('all packaged chapters are addressable in their own edition', async () => {
     }
     assert.equal(count, verses)
   }
+})
+
+test('Bohairica preserves the Coptic text, accepts both reference scripts and searches attached words', async () => {
+  const [gospel] = await lookupBible('John 1:1', 'cop')
+  assert.match(gospel.text, /^ϦⲈⲚ ⲦⲀⲢⲬⲎ ⲚⲈⲠⲒⲤⲀϪⲒ/)
+  assert.deepEqual(await searchBible('ⲧⲁⲣⲭⲏ ⲡⲓⲥⲁ̀ϫⲓ', 'cop'), [gospel])
+  const [letter] = await lookupBible('١ يو ٥:١٦', 'cop')
+  assert.equal(letter.reference, '1 John 5:16')
+  assert.match(letter.text, /^ⲈϢⲰⲠ ⲚⲦⲈⲞⲨⲀⲒ/)
+  assert.deepEqual(await lookupBible('1 Jn 5:16', 'cop'), [letter])
+  assert.deepEqual(await lookupBible('Genesis 1', 'cop'), [])
+})
+
+test('parallel readings keep gaps and overlapping chapter ends without dropping or renumbering verses', async () => {
+  const languages = ['en', 'ar', 'cop'] as const
+  const acts = await compareBible('Acts 8:36–38', languages)
+  assert.deepEqual(
+    acts.verses.map((v) => v.language + v.verse),
+    ['en36', 'ar36', 'cop36', 'ar37', 'cop37', 'en38', 'ar38', 'cop38'],
+  )
+  assert.match(acts.notice, /missing/)
+  const end = await compareBible('Revelation 12:17–18', languages)
+  assert.deepEqual(
+    end.verses.map((v) => v.language + v.verse),
+    ['en17', 'ar17', 'cop17', 'cop18'],
+  )
+  assert.deepEqual((await compareBible('John 1:1–999', languages)).verses, [])
+  const oldTestament = await compareBible('Psalm 23:1', languages)
+  assert.match(oldTestament.notice, /New Testament only/)
+  assert.deepEqual(
+    oldTestament.verses.map((v) => v.language),
+    ['en', 'ar'],
+  )
 })
 
 test('Arabic lookup accepts local and English aliases and both Arabic digit forms', async () => {

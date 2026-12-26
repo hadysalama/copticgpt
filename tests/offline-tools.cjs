@@ -136,6 +136,12 @@ async function main() {
     await reading.locator('p[lang=en]').first().waitFor()
     await button('العربية', reading).click()
     await reading.locator('p[lang=ar][dir=rtl]').first().waitFor()
+    await button('Coptic', reading).click()
+    await reading.locator('p[lang=cop][dir=ltr]').first().waitFor()
+    assert.equal(
+      await page.evaluate(async () => (await document.fonts.load('16px Coptic', 'ⲠⲒⲤⲀϪⲒ')).length),
+      1,
+    )
     await checkWidth('guide passage')
     for (const next of full ? [...guides.slice(1), guides[0]] : [orthodoxyGuides.at(-1), guides[0]]) {
       await open('Study library')
@@ -155,7 +161,7 @@ async function main() {
       if (passage) assert.equal(await reading.locator('summary').textContent(), 'Read ' + passage)
     }
     console.log(
-      '60 guide labels, 48 ordered lessons and bilingual guide reading passed',
+      '60 guide labels, 48 ordered lessons and trilingual guide reading passed',
       full ? '(opened all 60)' : '',
     )
     await open('Offline tools')
@@ -198,6 +204,16 @@ async function main() {
     await button('Search', scripture).click()
     await verses.locator('strong').first().waitFor()
     assert.equal(await verses.locator('strong').first().textContent(), 'John 3:16')
+    await button('Coptic', scripture).click()
+    await words.fill('ⲧⲁⲣⲭⲏ ⲡⲓⲥⲁϫⲓ')
+    await button('Search', scripture).click()
+    await verses.locator('p[lang=cop]').waitFor()
+    assert.equal(await verses.locator('strong').textContent(), 'John 1:1 · Coptic')
+    await tool.selectOption('passage')
+    await reference.fill('Genesis 1:1')
+    await button('Read', scripture).click()
+    await scripture.getByRole('status').filter({ hasText: 'New Testament only' }).waitFor()
+    assert.equal(await openInChat.count(), 0)
     await tool.selectOption('parallel')
     await reference.fill('1 John 5:16-17')
     await button('Read', scripture).click()
@@ -209,7 +225,22 @@ async function main() {
       '1 يوحنا 5:17',
     ])
     await checkWidth('parallel')
-    console.log('English and Arabic references, word search and parallel readings passed')
+    const compare = scripture.getByLabel('Editions to compare')
+    await compare.selectOption({ label: 'English, Arabic and Coptic' })
+    await button('Read', scripture).click()
+    await verses.locator('strong').nth(5).waitFor()
+    assert.deepEqual(await verses.locator('p').evaluateAll((nodes) => nodes.map((n) => n.lang)), [
+      'en',
+      'ar',
+      'cop',
+      'en',
+      'ar',
+      'cop',
+    ])
+    assert.match(await verses.locator('p[lang=cop]').first().textContent(), /ⲈϢⲰⲠ/)
+    assert.equal(await verses.locator('strong').nth(5).textContent(), '1 John 5:17 · Coptic')
+    await checkWidth('three editions')
+    console.log('English, Arabic and Bohairic Coptic references, word searches and parallel readings passed')
     await openInChat.click()
     await page.locator('article').nth(1).waitFor()
     assert.match(await page.locator('article .prose').nth(1).textContent(), /1 يوحنا 5:17/)
@@ -274,18 +305,22 @@ async function main() {
       assert.match(xml, /يوحنا/)
       assert.match(xml, /World English Bible/)
       assert.match(xml, /Van Dyck/)
+      assert.match(xml, /Bohairica/)
+      assert.match(xml, /ⲈϢⲰⲠ/)
       assert.equal(await office.locator('a[download]').getAttribute('download'), 'CopticGPT.' + format)
-      console.log(format, 'offline download, structure, bilingual content and citations passed')
+      console.log(format, 'offline download, structure, trilingual content and citations passed')
     }
     const ask = page.getByLabel('Ask a question')
-    for (const [question, check] of [
+    const prompts = [
       ['John 1:1', /Word/],
+      ['Read 1 John 5:16 in Coptic', /ⲈϢⲰⲠ/],
       ['١ يوحنا ٥:١٦', /يوحنا 5:16/],
       ['Fathers on 1 John 5:16', /cross-references/],
       ['Coptic date for January 7, 2027', /29 Kiahk 1743/],
       ['When do we pray the Sixth Hour?', /noon/],
       ['Search the Fathers for unmixed union', /unmixed union/i],
-    ]) {
+    ]
+    for (const [question, check] of prompts) {
       const n = await articles.count()
       await ask.fill(question)
       await button('Send question').click()
@@ -301,7 +336,7 @@ async function main() {
     }
     await checkWidth('offline conversation')
     const expected = await articles.locator('.prose').allTextContents()
-    assert.equal(expected.length, 9)
+    assert.equal(expected.length, 3 + prompts.length)
     await page.reload({ waitUntil: 'domcontentloaded' })
     await button('CopticGPT Offline').waitFor()
     await button('Open menu').click()
@@ -310,11 +345,11 @@ async function main() {
       .getByRole('button', { name: guides[0].question, exact: true })
       .first()
       .click()
-    await articles.nth(8).waitFor()
+    await articles.nth(expected.length - 1).waitFor()
     assert.deepEqual(await articles.locator('.prose').allTextContents(), expected)
     assert.equal(await articles.nth(2).locator('.sources>div').count(), 16)
     await checkWidth('offline history')
-    console.log('Six offline composer turns and complete conversation replay passed')
+    console.log(prompts.length, 'offline composer turns and complete conversation replay passed')
     assert.deepEqual(faults, [])
   } finally {
     await browser.close()

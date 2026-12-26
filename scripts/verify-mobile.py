@@ -48,7 +48,8 @@ def verify(archive, dist):
                 require(not credentials.search(data), "Possible server credential in archive")
                 previous = data[-512:]
     required = [
-        'index.html', 'bible/en.json', 'bible/ar.json', 'bible/fathers.json',
+        'index.html', 'bible/en.json', 'bible/ar.json', 'bible/cop.json', 'bible/fathers.json',
+        'fonts/NotoSansCoptic-Regular.ttf', 'fonts/OFL.txt',
         *[f'bible/early-{i}.json' for i in range(8)],
         'runtime/voice-v1/transformers.min.js', 'runtime/voice-v1/ort.min.js',
         'runtime/voice-v1/ort-wasm-simd-threaded.jsep.wasm',

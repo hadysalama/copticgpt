@@ -1,7 +1,9 @@
 import {
   bibleEditions,
+  compareBible,
   lookupBible,
   searchBible,
+  verseLabel,
   type BibleLanguage,
   type BibleVerse,
 } from './offlineBible.ts'
@@ -12,14 +14,27 @@ import { offlineCommentaries, offlineFatherExplanation } from './offlineFathers.
 import { confessionSupport, type Turn } from './library.ts'
 
 const arabic = /[\u0621-\u064a]/
+// "Coptic Orthodox commentary" describes the tradition, not the language of a verse.
+const copticText =
+  /[\u03e2-\u03ef\u2c80-\u2cff]|بالقبطي|\bbohairic\b|\b(?:in|and|with|compare|read|show|parallel)\s+coptic\b(?!\s+(?:orthodox|church|tradition|commentar\w*|calendar|faith))|,\s*coptic\b/i
+const englishText = /\benglish\b|بال[إا]نجليزي/i
+const arabicText = /\barabic\b|بالعربي/i
+const parallelText = /\b(?:both|parallel|side by side|all three)\b|بالعربية والإنجليزية/i
 export function bibleLanguage(query: string): BibleLanguage {
-  return /\barabic\b|بالعربي/.test(query.toLowerCase())
-    ? 'ar'
-    : /\benglish\b|بالانجليزي|بالإنجليزي/.test(query.toLowerCase())
-      ? 'en'
-      : arabic.test(query)
-        ? 'ar'
-        : 'en'
+  if (copticText.test(query)) return 'cop'
+  if (arabicText.test(query)) return 'ar'
+  if (englishText.test(query)) return 'en'
+  return arabic.test(query) ? 'ar' : 'en'
+}
+function requestedEditions(question: string, language: BibleLanguage): BibleLanguage[] {
+  const requested: BibleLanguage[] = []
+  if (englishText.test(question)) requested.push('en')
+  if (arabicText.test(question)) requested.push('ar')
+  if (copticText.test(question)) requested.push('cop')
+  if (requested.length > 1) return requested
+  if (/\ball three\b/i.test(question)) return ['en', 'ar', 'cop']
+  if (parallelText.test(question)) return ['en', language === 'cop' ? 'cop' : 'ar']
+  return [language]
 }
 const wantsFathers =
   /\b(?:ecfs?|fathers|church father|early father|patristic\w*|commentar(?:y|ies)|catena)\b|ال[اآ]باء|تفسير الآباء/i
@@ -37,7 +52,10 @@ export async function findReference(
   const normalized = question
     .trim()
     .replace(/[?؟!.,؛]+$/u, '')
-    .replace(/\s+(?:in (?:english|arabic)(?: and (?:english|arabic))?|بالعربي(?:ة)?|بالإنجليزية)$/iu, '')
+    .replace(
+      /\s+(?:in (?:english|arabic|bohairic(?: coptic)?|coptic|all three(?: editions)?)(?:(?:,\s*(?:and\s+)?| and )(?:english|arabic|coptic|bohairic(?: coptic)?)){0,2}|بال(?:عربي|قبطي|[إا]نجليزي)(?:ة)?)$/iu,
+      '',
+    )
     .replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 15))
   if (!/\d/.test(normalized)) return
   const direct = await lookupBible(normalized, language)
@@ -74,7 +92,7 @@ export function scriptureTurn(question: string, verses: BibleVerse[]): Turn {
     kind: 'Offline',
     question,
     model: 'Bible',
-    answer: verses.map((v) => v.reference + '\n' + v.text).join('\n\n'),
+    answer: verses.map((v) => verseLabel(v) + '\n' + v.text).join('\n\n'),
     sources: languages.map((l) => bibleEditions[l]),
   }
 }
@@ -127,7 +145,30 @@ export async function studyRequest(
   if (local) return { turn: local }
   const language = bibleLanguage(question)
   const words = keywords.exec(question.trim())
-  const match = await findReference(question, language)
+  const editions = requestedEditions(question, language)
+  let match = await findReference(question, language)
+  // A verse may only exist in one of the requested editions.
+  for (const code of editions) {
+    if (!match && code !== language) match = await findReference(question, code)
+  }
+  if (
+    !match &&
+    language === 'cop' &&
+    !words &&
+    ((await findReference(question, 'en')) || (await findReference(question, 'ar')))
+  ) {
+    return {
+      turn: {
+        kind: 'Offline',
+        question,
+        model: 'Bible',
+        sources: [bibleEditions.cop],
+        answer: arabic.test(question)
+          ? 'لا يوجد نص قبطي لهذا المرجع في هذه الطبعة. تشمل الطبعة القبطية العهد الجديد فقط.'
+          : 'There is no Coptic text for this reference in Bohairica. This edition contains the New Testament only.',
+      },
+    }
+  }
   if (!match && words) {
     const results = await searchBible(words[1], language, 21)
     const turn = scriptureTurn(question, results.slice(0, 20))
@@ -157,30 +198,14 @@ export async function studyRequest(
     }
     if (!namedWriters(question).length) return { turn: found }
   }
+  if (editions.length > 1) {
+    const comparison = await compareBible(ref, editions)
+    const turn = scriptureTurn(question, comparison.verses)
+    if (comparison.notice) turn.answer += '\n\n' + comparison.notice
+    return { turn }
+  }
   const turn = scriptureTurn(question, verses)
-  if (
-    !wantsExplanation.test(question) ||
-    !hasModel ||
-    /\b(?:both|parallel|side by side|english and arabic|arabic and english)\b|بالعربية والإنجليزية/i.test(
-      question,
-    )
-  ) {
-    if (
-      /\b(?:both|parallel|side by side|english and arabic|arabic and english)\b|بالعربية والإنجليزية/i.test(
-        question,
-      )
-    ) {
-      const other = await lookupBible(ref, language === 'en' ? 'ar' : 'en')
-      if (other.length) {
-        const byVerse = new Map(other.map((v) => [v.verse, v]))
-        return {
-          turn: scriptureTurn(
-            question,
-            verses.flatMap((v) => (byVerse.has(v.verse) ? [v, byVerse.get(v.verse)!] : [v])),
-          ),
-        }
-      }
-    }
+  if (!wantsExplanation.test(question) || !hasModel) {
     if (!hasModel && wantsExplanation.test(question))
       turn.answer +=
         '\n\n' +

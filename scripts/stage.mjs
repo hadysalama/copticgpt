@@ -58,6 +58,8 @@ function validateFiles(files) {
       typeof path !== 'string' ||
       (!rootFile.test(path) &&
         path !== 'web/index.html' &&
+        path !== 'web/public/fonts/NotoSansCoptic-Regular.ttf' &&
+        path !== 'web/public/fonts/OFL.txt' &&
         (!source.test(path) || /\/\.|\.env|\.(key|pdf|txt|sqlite\w*|zip|pem|p12|docx)\b/i.test(path)))
     ) {
       throw Error('Unexpected file in the preview. Review the deployment allowlist and .vercelignore.')

@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, BookOpen, ChevronRight } from 'lucide-react'
 import {
   bibleEditions,
+  compareBible,
   lookupBible,
   searchBible,
+  verseLabel,
   type BibleLanguage,
   type BibleVerse,
 } from './offlineBible.ts'
@@ -17,7 +19,7 @@ function VerseList({ verses, practice = false }: { verses: BibleVerse[]; practic
     <div className="verseList">
       {verses.map((v) => (
         <p key={v.language + v.reference} lang={v.language} dir={v.language === 'ar' ? 'rtl' : 'ltr'}>
-          <strong>{v.reference}</strong>
+          <strong>{verseLabel(v)}</strong>
           {practice
             ? v.text.replace(/[\p{L}\p{M}]+/gu, (word: string, pos: number) =>
                 word.length >= 4 && pos % 3 !== 1 ? '____' : word,
@@ -29,12 +31,22 @@ function VerseList({ verses, practice = false }: { verses: BibleVerse[]; practic
   )
 }
 
-function Edition({ language, set }: { language: BibleLanguage; set: (value: BibleLanguage) => void }) {
+const editionNames = { en: 'English', ar: 'العربية', cop: 'Coptic' }
+function Edition({
+  language,
+  set,
+  includeCoptic = true,
+}: {
+  language: BibleLanguage
+  set: (value: BibleLanguage) => void
+  includeCoptic?: boolean
+}) {
+  const choices: BibleLanguage[] = includeCoptic ? ['en', 'ar', 'cop'] : ['en', 'ar']
   return (
     <div className="editionChoice" role="group" aria-label="Bible edition">
-      {(['en', 'ar'] as const).map((code) => (
+      {choices.map((code) => (
         <button type="button" key={code} aria-pressed={language === code} onClick={() => set(code)}>
-          {code === 'en' ? 'English' : 'العربية'}
+          {editionNames[code]}
         </button>
       ))}
     </div>
@@ -51,6 +63,19 @@ function Reading({ reference }: { reference: string }) {
   const [language, setLanguage] = useState<BibleLanguage>('en')
   const [expanded, setExpanded] = useState(false)
   const [verses, setVerses] = useState<BibleVerse[]>()
+  const [includeCoptic, setIncludeCoptic] = useState(false)
+  useEffect(() => {
+    if (!expanded) return
+    let live = true
+    lookupBible(reference, 'cop')
+      .then((rows) => {
+        if (live) setIncludeCoptic(rows.length > 0)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [expanded, reference])
   useEffect(() => {
     if (!expanded) return
     let live = true
@@ -69,7 +94,7 @@ function Reading({ reference }: { reference: string }) {
   return (
     <details className="offlineSection guideReading" onToggle={(e) => setExpanded(e.currentTarget.open)}>
       <summary>Read {reference}</summary>
-      <Edition language={language} set={setLanguage} />
+      <Edition language={language} set={setLanguage} includeCoptic={includeCoptic} />
       {verses?.length ? (
         <VerseList verses={verses} />
       ) : (
@@ -84,11 +109,19 @@ type Task = 'passage' | 'words' | 'parallel' | 'fathers'
 const tasks: Record<Task, string> = {
   passage: 'Read a passage',
   words: 'Find verses by keyword',
-  parallel: 'Compare English and Arabic',
+  parallel: 'Compare Bible editions',
   fathers: 'Look up Church Fathers',
 }
+const comparisons = [
+  { label: 'English and Arabic', languages: ['en', 'ar'] },
+  { label: 'English and Coptic', languages: ['en', 'cop'] },
+  { label: 'Arabic and Coptic', languages: ['ar', 'cop'] },
+  { label: 'English, Arabic and Coptic', languages: ['en', 'ar', 'cop'] },
+] as const
 export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => void; busy: boolean }) {
   const [task, setTask] = useState<Task>('passage')
+  const [comparison, setComparison] = useState(0)
+  const pair = comparisons[comparison]
   const [reference, setReference] = useState('1 John 5:16')
   const [words, setWords] = useState('')
   const [language, setLanguage] = useState<BibleLanguage>('en')
@@ -120,8 +153,10 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
           : task === 'fathers'
             ? (ar ? 'تفسير الآباء ' : 'Fathers on ') + term
             : task === 'parallel'
-              ? 'Compare ' + term + ' in English and Arabic'
-              : term
+              ? 'Compare ' + term + ' in ' + pair.label
+              : language === 'cop'
+                ? term + ' in Coptic'
+                : term
       if (task === 'fathers') {
         const result = await fathersTurn(question, term)
         if (ticket.current === token) {
@@ -133,14 +168,9 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
       let results: BibleVerse[] = []
       let notice = ''
       if (task === 'parallel') {
-        const [en, ar] = await Promise.all([lookupBible(term, 'en'), lookupBible(term, 'ar')])
-        const right = new Map(ar.map((v) => [v.verse, v]))
-        results = en.flatMap((v) => (right.has(v.verse) ? [v, right.get(v.verse)!] : [v]))
-        const english = new Set(en.map((v) => v.verse))
-        results.push(...ar.filter((v) => !english.has(v.verse)))
-        if (!ar.length || !en.length)
-          notice = 'Only one edition contains this reference. Check the book and verse numbering.'
-        else notice = 'Matched by chapter and verse number. Psalm numbering and verse divisions can differ.'
+        const parallel = await compareBible(term, pair.languages)
+        results = parallel.verses
+        notice = parallel.notice
       } else if (task === 'words') {
         results = await searchBible(term, language, 21)
         if (results.length > 20) {
@@ -153,7 +183,9 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
         setStatus(
           task === 'words'
             ? 'No matching verses. Try fewer words.'
-            : 'Check the book, chapter and verse. Try “John 1:1–5” or “Psalm 23”.',
+            : task === 'passage' && language === 'cop'
+              ? 'This Coptic edition contains the New Testament only. Check the reference or try “John 1:1”.'
+              : 'Check the book, chapter and verse. Try “John 1:1–5” or “Psalm 23”.',
         )
         return
       }
@@ -185,6 +217,7 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
           aria-label="Bible tool"
           onChange={(e) => {
             clear()
+            if (e.target.value === 'fathers' && language === 'cop') setLanguage('en')
             setTask(e.target.value as Task)
           }}
         >
@@ -194,9 +227,25 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
             </option>
           ))}
         </select>
-        {task !== 'parallel' && (
+        {task === 'parallel' ? (
+          <select
+            aria-label="Editions to compare"
+            value={comparison}
+            onChange={(e) => {
+              clear()
+              setComparison(Number(e.target.value))
+            }}
+          >
+            {comparisons.map((option, i) => (
+              <option key={option.label} value={i}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        ) : (
           <Edition
             language={language}
+            includeCoptic={task !== 'fathers'}
             set={(code) => {
               clear()
               setLanguage(code)
@@ -214,7 +263,15 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
               clear()
               ;(task === 'words' ? setWords : setReference)(e.target.value)
             }}
-            placeholder={task === 'words' ? (language === 'ar' ? 'سلام' : 'love one another') : '1 John 5:16'}
+            placeholder={
+              task === 'words'
+                ? language === 'ar'
+                  ? 'سلام'
+                  : language === 'cop'
+                    ? 'ⲠⲒⲤⲀϪⲒ'
+                    : 'love one another'
+                : '1 John 5:16'
+            }
           />
           <button type="submit" disabled={!term || pending}>
             {task === 'words' ? 'Search' : task === 'fathers' ? 'Find' : 'Read'}
@@ -224,7 +281,7 @@ export function OfflineScripture({ onRead, busy }: { onRead: (turn: Turn) => voi
           {task === 'fathers'
             ? 'Read the references offline. Source links open online.'
             : task === 'parallel'
-              ? 'World English Bible and Arabic Van Dyck'
+              ? pair.languages.map((code) => bibleEditions[code]).join(' · ')
               : bibleEditions[language]}
         </small>
       </form>

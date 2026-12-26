@@ -1,5 +1,5 @@
 // Run manually with Node 24. Normal app builds consume the committed packs.
-// With an argument, read the two eBible.org ZIPs from that directory instead.
+// With an argument, read the eBible.org ZIPs from that directory instead.
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import { scriptureBooks } from '../epignosis/scripture.ts'
 const sources = [
   ['en', 'eng-web', '1bb33b7f94b54c8dc57a38c6f105672c8757339915c5ff52e9db10e852338b21'],
   ['ar', 'arb-vd', 'd4c5f88685286f43d1bbd406883adda836d7ca2a69febe5af7b0d3c2d5841e93'],
+  ['cop', 'copbhc', 'd50ec676d92e1102a3d659189e2dee5db77b8ffa0747c05aa9c151e5fe0d8628'],
 ]
 
 const titles = new Map(scriptureBooks.map(({ vpl, aliases }) => [vpl, aliases]))

@@ -8,7 +8,7 @@ const originalFetch = globalThis.fetch
 let assets = 0
 globalThis.fetch = async (url, options) => {
   assets++
-  assert.match(String(url), /^\/bible\/(en|ar|fathers)\.json\.gz$/)
+  assert.match(String(url), /^\/bible\/(en|ar|cop|fathers)\.json\.gz$/)
   assert.equal(options?.mode, 'same-origin')
   return new Response(await readFile(new URL('../web/public' + url, import.meta.url)))
 }
@@ -77,6 +77,29 @@ test('passage tools work with either model state, with both editions, and for ke
   assert.equal((await studyRequest('What’s the Coptic date today?', true)).turn?.model, 'Coptic calendar')
   assert.equal((await studyRequest('How do I pray the Sixth Hour?', false)).turn?.model, 'Agpeya')
 })
+test('Coptic Scripture requests work without generation and never turn a missing text into another edition', async () => {
+  for (const hasModel of [true, false]) {
+    for (const query of ['Read 1 John 5:16 in Coptic', 'اقرأ ١ يوحنا ٥:١٦ بالقبطية']) {
+      const { turn } = await studyRequest(query, hasModel)
+      assert.match(turn!.answer, /^1 John 5:16 · Coptic\nⲈϢⲰⲠ/)
+      assert.match(turn!.sources[0], /Bohairica/)
+    }
+    const all = await studyRequest('Compare John 1 in English, Arabic and Coptic', hasModel)
+    assert.equal(all.turn?.sources.length, 3)
+    assert.match(all.turn!.answer, /John 1:51 · Coptic/)
+    const pair = await studyRequest('Compare Acts 8:37 in English and Coptic', hasModel)
+    assert.match(pair.turn!.answer, /Acts 8:37 · Coptic/)
+    assert.match(pair.turn!.answer, /missing/)
+    const search = await studyRequest('Search the Bible for ⲧⲁⲣⲭⲏ ⲡⲓⲥⲁϫⲓ', hasModel)
+    assert.match(search.turn!.answer, /John 1:1 · Coptic/)
+    const absent = await studyRequest('Read Genesis 1:1 in Bohairic Coptic', hasModel)
+    assert.match(absent.turn!.answer, /New Testament only/)
+    assert.doesNotMatch(absent.turn!.answer, /In the beginning/)
+    const tradition = await studyRequest('Coptic Orthodox commentary on 1 John 5:16', hasModel)
+    assert.match(tradition.turn!.sources.at(-1)!, /World English/)
+  }
+})
+
 test('all expanded guides resolve to their own answers and handle natural topic questions', () => {
   for (const g of guides) assert.equal(localAnswer(g.question).answer, g.answer)
   for (const [q, id] of [

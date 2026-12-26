@@ -55,7 +55,8 @@ public class BundledAppTest {
         assertEquals(0, appContext.getApplicationInfo().flags & ApplicationInfo.FLAG_ALLOW_BACKUP);
         for (String path : new String[] {
             "public/index.html", "public/cross.png", "public/monastery.webp",
-            "public/bible/en.json", "public/bible/ar.json", "public/bible/fathers.json",
+            "public/bible/en.json", "public/bible/ar.json", "public/bible/cop.json", "public/bible/fathers.json",
+            "public/fonts/NotoSansCoptic-Regular.ttf", "public/fonts/OFL.txt",
             "public/runtime/voice-v1/transformers.min.js", "public/runtime/voice-v1/ort.min.js",
             "public/runtime/voice-v1/ort-wasm-simd-threaded.jsep.wasm"
         }) {

@@ -63,16 +63,20 @@ test('all seven Holy Mysteries have individual guides in addition to the overvie
   assert.ok(orthodoxyGuides.some((g) => g.id === 'wico-sacramental-life'))
 })
 
-test('every primary reading opens the complete passage in both on-device Bible editions', async (t) => {
+test('every primary reading opens in English and Arabic and all New Testament readings open in Coptic', async (t) => {
   t.mock.method(globalThis, 'fetch', async (path: string) => {
-    assert.match(path, /^\/bible\/(en|ar)\.json\.gz$/)
+    assert.match(path, /^\/bible\/(en|ar|cop)\.json\.gz$/)
     return new Response(await readFile(new URL('../web/public' + path, import.meta.url)))
   })
   for (const [id, reference] of orthodoxyReadings) {
     const [first, last = first] = reference.split(':')[1].split('–').map(Number)
-    for (const language of ['en', 'ar'] as const) {
+    for (const language of ['en', 'ar', 'cop'] as const) {
       const verses = await lookupBible(reference, language)
       const label = id + ' · ' + reference + ' · ' + language
+      if (language === 'cop' && /^(?:Genesis|Psalm|Isaiah) /.test(reference)) {
+        assert.deepEqual(verses, [], label)
+        continue
+      }
       assert.equal(verses.length, last - first + 1, label)
       assert.equal(verses[0].verse, first, label)
       assert.equal(verses.at(-1)?.verse, last, label)

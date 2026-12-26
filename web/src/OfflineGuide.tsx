@@ -185,6 +185,11 @@ export function OfflineGuide({ chooseModel }: { chooseModel: (hash: string) => v
           </li>
         </ol>
         <p>
+          In <strong>Offline tools</strong>, choose <strong>Compare Bible editions</strong> to read a New
+          Testament passage in English, Arabic and Bohairic Coptic. Try “Read 1 John 5:16 in Coptic” or search
+          for <span lang="cop">ⲠⲒⲤⲀϪⲒ</span>. The Coptic text comes from Bohairica 1.2.
+        </p>
+        <p>
           Try “Fathers on 1 John 5:16”, “Compare John 3:16 in English and Arabic” or “When is the Sixth Hour?”
           The references work offline. Opening an external source needs a connection.
         </p>

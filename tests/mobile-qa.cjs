@@ -531,6 +531,8 @@ async function test(platform, origin) {
     for (const [question, expectation] of [
       ['John 1:1', /Word/],
       ['١ يوحنا ٥:١٦', /يوحنا 5:16/],
+      ['Read 1 John 5:16 in Coptic', /ⲈϢⲰⲠ/],
+      ['Compare John 1:1 in English, Arabic and Coptic', /ϦⲈⲚ ⲦⲀⲢⲬⲎ/],
       ['Fathers on 1 John 5:16', /cross-references/],
     ]) {
       const responses = page.locator('article .prose')
@@ -544,7 +546,14 @@ async function test(platform, origin) {
     assert.equal(await sources.locator('a[href^="https://ccel.org/"]').count(), 16)
     assert.match(await sources.last().textContent(), /World English Bible/)
     await assertClean()
-    console.log(platform, 'packaged Bible editions and 16 patristic references passed')
+    assert.equal(
+      await page.evaluate(async () => (await document.fonts.load('16px Coptic', 'ⲠⲒⲤⲀϪⲒ')).length),
+      1,
+    )
+    console.log(
+      platform,
+      'three packaged Bible editions, bundled Coptic font and 16 patristic references passed',
+    )
     // Reload in simulated airplane mode, keeping the packaged assets on loopback.
     await page.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }))
     await page.reload()
